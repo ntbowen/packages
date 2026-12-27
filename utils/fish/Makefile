@@ -5,12 +5,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fish
-PKG_VERSION:=4.9.3
+PKG_VERSION:=4.10.0
 PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://github.com/fish-shell/fish-shell/releases/download/$(PKG_VERSION)
-PKG_HASH:=13df86468e9a87bfbb5f75dda42800f0aa5c0093511d9e875041e221a4c64be3
+PKG_HASH:=e124cba7d19b1cbe83d62a4f35c0aaea5a7e719fb44b12744874016ac67df76f
 
 PKG_MAINTAINER:=Curtis Jiang <jqqqqqqqqqq@gmail.com>
 PKG_LICENSE:=GPL-2.0-only

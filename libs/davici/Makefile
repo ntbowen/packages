@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=davici
-PKG_VERSION:=1.6
+PKG_VERSION:=1.7
 PKG_RELEASE=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/strongswan/davici/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=211c3c15dc94af723727ad8453fd246b876494cbc8a60aa768d63ccbaeafbb9e
+PKG_HASH:=2dcf1dbe8b4d11b6f00a1ba899a390615d017c7c96b2f215e433e1b6e9155663
 
 PKG_MAINTAINER:=Lukas Voegl <lvoegl@tdt.de>
 PKG_LICENSE:=LGPL-2.1-or-later

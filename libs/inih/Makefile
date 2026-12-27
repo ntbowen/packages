@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=inih
-PKG_VERSION:=62
+PKG_VERSION:=63
 PKG_RELEASE:=1
 
 PKG_SOURCE_PROTO:=git

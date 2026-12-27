@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=jose
-PKG_VERSION:=15
+PKG_VERSION:=16
 PKG_RELEASE:=6
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://github.com/latchset/$(PKG_NAME)/releases/download/v$(PKG_VERSION)/
-PKG_HASH:=d480f1f30dc11b7e81cd2939f9f0ef512090b131a11f68595483a2de0550fa89
+PKG_HASH:=8801b406e2e9e46e9943bbe3126246f262cb269b98101bd8e7744a949014d94e
 
 PKG_MAINTAINER:=Tibor Dudlák <tibor.dudlak@gmail.com>
 PKG_LICENSE:=Apache-2.0

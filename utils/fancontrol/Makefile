@@ -5,12 +5,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fancontrol
-PKG_VERSION:=2.1.0
+PKG_VERSION:=2.2.0
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/JiaY-shi/fancontrol/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=7827572025f285496d025e473a0a879c61dc86d3ac508444beb127dd18cc332f
+PKG_HASH:=4361dd9e6fbc5e1f252c7b04b74eefef2572dd5ce2589421c78605e9f20ab5c5
 
 PKG_MAINTAINER:=JiaY-shi <shi05275@163.com>
 PKG_LICENSE:=MIT

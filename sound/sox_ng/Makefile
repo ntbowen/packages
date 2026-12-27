@@ -6,12 +6,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sox_ng
-PKG_VERSION:=14.8.1
+PKG_VERSION:=14.9.0.2
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeberg.org/sox_ng/sox_ng/releases/download/$(PKG_NAME)-$(PKG_VERSION)
-PKG_HASH:=1dedd9ad574abc576bbda06743867fb778accf98a1eacde1a42913acbf072448
+PKG_HASH:=f78eba14ef4efb2f10cdf9bfff3ea6bc192f34879881a4baa5158dc89d0a8d58
 
 PKG_LICENSE:=GPL-2.0-only LGPL-2.1-or-later
 PKG_LICENSE_FILES:=COPYING

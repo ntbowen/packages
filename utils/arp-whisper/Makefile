@@ -5,12 +5,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=arp-whisper
-PKG_VERSION:=1.0.0
+PKG_VERSION:=1.0.1
 PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/FacundoAcevedo/arp-whisper/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=c7daae559b38bc8836de73f28ca645de4a7cd5ec8d3e8a9d82ae8e11e57bf32c
+PKG_HASH:=6b4ebe5421b2f01501de8b08e3a0a81d73cc5e16834a233fa3f17b88c3b08237
 
 PKG_MAINTAINER:=Facundo Acevedo <facevedo@disroot.org>
 PKG_LICENSE:=GPL-3.0-or-later

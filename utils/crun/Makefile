@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=crun
-PKG_VERSION:=1.30.1
+PKG_VERSION:=1.32
 PKG_RELEASE:=3
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/containers/crun/tar.gz/$(PKG_VERSION)?
-PKG_HASH:=c581ce1a08405a0e008d4694adf8cf91b9e5d0f1bb4e6243010deced4a712bfc
+PKG_HASH:=a4e7b1f87e6cc92dcd782a017ec3ec589ef4ef40eaec236752fad37ed12fb80a
 
 PKG_BUILD_DEPENDS:=argp-standalone
 PKG_BUILD_PARALLEL:=1

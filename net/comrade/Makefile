@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=comrade
-PKG_VERSION:=0.2.2
+PKG_VERSION:=0.3.4
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/dangowrt/comrade/releases/download/v$(PKG_VERSION)
-PKG_HASH:=7850583f35a931c71deb5992e5e6ea124fd5f11bd1adc17c4e5b9e0779683315
+PKG_HASH:=cafd25dcdfdb2fb041bf9ee3c185a601e067a36cd8dfbfd6faa1670ec8afafae
 
 PKG_MAINTAINER:=Daniel Golle <daniel@makrotopia.org>
 PKG_LICENSE:=AGPL-3.0-or-later

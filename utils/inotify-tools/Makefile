@@ -1,8 +1,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=inotify-tools
-PKG_VERSION:=4.26.270
-PKG_HASH:=c4187f85f9f963fa18b0430fc1beb3daefc69bd6649e1b07c47a885138bc9f03
+PKG_VERSION:=4.26.318
+PKG_HASH:=9e0e05e3eb902dd85554f92d6b83d6ff8b75f51eff8cbbf85823254f5ce07e90
 PKG_RELEASE:=2
 
 PKG_SOURCE_URL:=https://codeload.github.com/rvoicilas/inotify-tools/tar.gz/$(PKG_VERSION)?

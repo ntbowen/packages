@@ -3,10 +3,12 @@
 // Sends the operations route.uc renders to the kernel over rtnetlink,
 // through ucode-mod-rtnl, where an `ip` process per command used to be.
 //
-// rtnl.request() answers null on success, false when the kernel refused
-// and null again when an attribute did not encode - an `oif` naming a
-// device that is not there yet, the boot-time case. So the return value
-// is not the verdict; rtnl.error() is, and it is null after a success.
+// rtnl.request() answers a bare acknowledgement with null - with true
+// from ucode 2026-10-18 on, which 25.12 does not have - false when the
+// kernel refused, and null again when an attribute did not encode: an
+// `oif` naming a device that is not there yet, the boot-time case. So the
+// return value is not the verdict; rtnl.error() is, and it is null after
+// a success on every version.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Dirk Brenken <dev@brenken.org>
@@ -24,6 +26,26 @@ export function open() {
 	}
 
 	return rtnl;
+};
+
+// Calls cb with the name of every link the kernel reports as new, changed
+// or gone. The listener runs on uloop, so the caller's loop must be up.
+// null when the module or the event socket is not available.
+export function links(cb) {
+	let rtnl = open();
+
+	if (!rtnl)
+		return null;
+
+	try {
+		return rtnl.listener((m) => {
+			if (type(m?.msg?.ifname) == 'string')
+				cb(m.msg.ifname);
+		}, [ rtnl.const.RTM_NEWLINK, rtnl.const.RTM_DELLINK ]);
+	}
+	catch (e) {
+		return null;
+	}
 };
 
 function call(rtnl, cmd, flags, msg) {
@@ -71,6 +93,8 @@ export function exec(rtnl, op) {
 	switch (op?.cmd) {
 	case 'newroute':
 		return call(rtnl, C.RTM_NEWROUTE, C.NLM_F_CREATE | C.NLM_F_REPLACE, op.msg);
+	case 'delroute':
+		return call(rtnl, C.RTM_DELROUTE, 0, op.msg);
 	case 'newrule':
 		return call(rtnl, C.RTM_NEWRULE, C.NLM_F_CREATE | C.NLM_F_EXCL, op.msg);
 	case 'delrule':
@@ -100,6 +124,10 @@ export function describe(op) {
 			m.table == 254 ? 'main' : sprintf('%d', m.table),
 			m.suppress_prefixlen != null
 				? sprintf(' suppress_prefixlength %d', m.suppress_prefixlen) : '');
+	case 'delroute':
+		return sprintf('ip %s route del default%s%s table %d', v,
+			m.gateway ? ` via ${m.gateway}` : '',
+			m.oif ? ` dev ${m.oif}` : '', m.table);
 	case 'delrule':
 		return sprintf('ip %s rule del pref %d', v, m.priority);
 	case 'flush':

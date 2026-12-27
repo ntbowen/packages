@@ -5,13 +5,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=flex
-PKG_VERSION:=2.6.4
+PKG_VERSION:=2.7.26
 PKG_RELEASE:=4
 PKG_CPE_ID:=cpe:/a:flex_project:flex
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/westes/flex/releases/download/v$(PKG_VERSION)/
-PKG_HASH:=e87aae032bf07c26f85ac0ed3250998c37621d95f8bd748b31f15b33c45ee995
+PKG_HASH:=625d0191939c8ee020328c5b29eecce843e8b875cab866bf3a7aaab5c4da7a36
 
 PKG_FIXUP:=autoreconf gettext-version
 

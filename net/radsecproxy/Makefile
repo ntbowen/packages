@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=radsecproxy
-PKG_VERSION:=1.11.4
+PKG_VERSION:=1.11.5
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/radsecproxy/radsecproxy/releases/download/$(PKG_VERSION)/
-PKG_HASH:=426b5808197c36b2ddee48601bfc80bc92d236ecb5b5eb289886d6d1b45fcc4f
+PKG_HASH:=927502957eeb43d95158b6e6855be7cac1455cab6192dd3ca0550cdafa1dda5f
 
 PKG_MAINTAINER:=
 PKG_LICENSE:=BSD-3-CLAUSE

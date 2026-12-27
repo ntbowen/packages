@@ -58,6 +58,7 @@ adb_pidfile="${adb_rundir}/adblock.pid"
 adb_rtfile="${adb_rundir}/adblock.runtime.json"
 adb_etaglock="${adb_rundir}/adblock.etag.lock"
 adb_allowlist="/etc/adblock/adblock.allowlist"
+adb_allowurl=""
 adb_blocklist="/etc/adblock/adblock.blocklist"
 adb_mailservice="/etc/adblock/adblock.mail"
 adb_dnsfile="adb_list.overall"
@@ -122,7 +123,7 @@ f_mem() {
 # load adblock environment
 #
 f_load() {
-	local cnt bg_pid port filter tcpdump_filter free_mem mem_cores
+	local free_mem mem_cores
 
 	# load adblock config and set debug log file
 	#
@@ -138,6 +139,15 @@ f_load() {
 	adb_packages="$("${adb_ubuscmd}" -S call rpc-sys packagelist '{ "all": true }' 2>>"${adb_errorlog}")"
 	adb_bver="$(printf '%s' "${adb_packages}" | "${adb_jsoncmd}" -ql1 -e '@.packages.adblock')"
 	adb_fver="$(printf '%s' "${adb_packages}" | "${adb_jsoncmd}" -ql1 -e '@.packages["luci-app-adblock"]')"
+
+	# validate options that are used in the nft ruleset (after the version lookup for proper log tags)
+	#
+	f_chkopt "list" "dev" adb_nftdevforce adb_nftdevallow adb_nftdevblock
+	f_chkopt "list" "port" adb_nftportforce
+	f_chkopt "list" "mac" adb_nftmacallow adb_nftmacblock adb_nftmacremote
+	f_chkopt "list" "ip4" adb_allowdnsv4 adb_blockdnsv4 adb_remotednsv4 adb_bridgednsv4
+	f_chkopt "list" "ip6" adb_allowdnsv6 adb_blockdnsv6 adb_remotednsv6 adb_bridgednsv6
+	f_chkopt "15" "timeout" adb_nftremotetimeout
 	adb_sysver="$("${adb_ubuscmd}" -S call system board 2>>"${adb_errorlog}" |
 		"${adb_jsoncmd}" -ql1 -e '@.model' -e '@.release.target' -e '@.release.distribution' -e '@.release.version' -e '@.release.revision' |
 		"${adb_awkcmd}" 'BEGIN{RS="";FS="\n"}{printf "%s, %s, %s %s (%s)",$1,$2,$3,$4,$5}')"
@@ -162,7 +172,7 @@ f_load() {
 	# load dns backend and fetch utility
 	#
 	case "${adb_action}" in
-	"report" | "mail") ;;
+	"report" | "mail" | "dump") ;;
 	"search")
 		f_dns
 		;;
@@ -172,56 +182,57 @@ f_load() {
 		;;
 	esac
 
-	# check if reporting is enabled and tcpdump is available
+	# check if reporting is enabled and tcpdump is available,
+	# the capture itself runs as separate procd instance 'report'
 	#
 	if [ "${adb_report}" = "1" ] && [ ! -x "${adb_dumpcmd}" ]; then
 		f_log "info" "please install the package 'tcpdump' or 'tcpdump-mini' to use the reporting feature"
-	elif [ -x "${adb_dumpcmd}" ]; then
-		bg_pid="$("${adb_pgrepcmd}" -nf "${adb_reportdir}/adb_report.pcap")"
-		if [ -n "${bg_pid}" ] && { [ "${adb_report}" = "0" ] || [ "${adb_action}" = "stop" ] || [ "${adb_action}" = "restart" ]; }; then
-			if kill -HUP "${bg_pid}" 2>>"${adb_errorlog}"; then
-				for cnt in 1 2 3; do
-					kill -0 "${bg_pid}" >/dev/null 2>&1 || break
-					sleep 1
-				done
-			fi
-			bg_pid="$("${adb_pgrepcmd}" -nf "${adb_reportdir}/adb_report.pcap")"
-			"${adb_rmcmd}" -f "${adb_reportdir}"/adb_report.pcap*
-		fi
-
-		if [ "${adb_report}" = "1" ] && [ -z "${bg_pid}" ] && [ "${adb_action}" != "report" ] && [ "${adb_action}" != "stop" ]; then
-			[ ! -d "${adb_reportdir}" ] && mkdir -p "${adb_reportdir}"
-			if [ -z "${adb_repiface}" ]; then
-				network_get_device adb_repiface "lan"
-				[ -z "${adb_repiface}" ] && network_get_physdev adb_repiface "lan"
-				uci_set adblock global adb_repiface "${adb_repiface:-"any"}"
-				f_uci "adblock"
-			fi
-			for port in ${adb_repport}; do
-				[ -n "${filter}" ] && filter="${filter} or "
-				filter="${filter}(udp port ${port}) or (tcp port ${port})"
-			done
-			tcpdump_filter="(${filter}) and greater 28"
-			[ -n "${adb_repfilter}" ] && tcpdump_filter="${tcpdump_filter} and (${adb_repfilter})"
-			if [ -n "${adb_repiface}" ] && [ -d "${adb_reportdir}" ]; then
-				(
-					"${adb_dumpcmd}" --immediate-mode -nn -p -s0 -i "${adb_repiface}" \
-						"${tcpdump_filter}" \
-						-C "${adb_repchunksize}" -W "${adb_repchunkcnt}" \
-						-w "${adb_reportdir}/adb_report.pcap" >/dev/null 2>&1 &
-				)
-				sleep 1
-				bg_pid="$("${adb_pgrepcmd}" -nf "${adb_reportdir}/adb_report.pcap")"
-				if [ -n "${bg_pid}" ]; then
-					f_log "info" "tcpdump background process started for interface: ${adb_repiface}, port: ${adb_repport}, filter: ${adb_repfilter:-"-"}, dir: ${adb_reportdir}, pid: ${bg_pid}"
-				else
-					f_log "info" "tcpdump background process could not be started, please check the reporting filter: ${adb_repfilter:-"-"}"
-				fi
-			else
-				f_log "info" "please set the reporting interface 'adb_repiface' and reporting directory 'adb_reportdir' manually"
-			fi
-		fi
+	elif [ "${adb_report}" = "0" ] || [ "${adb_action}" = "stop" ]; then
+		"${adb_rmcmd}" -f "${adb_reportdir}"/adb_report.pcap* "${adb_reportdir}/adb_report.cfg"
 	fi
+}
+
+# run the tcpdump capture for reporting
+#
+f_dump() {
+	local port filter cfg
+
+	[ "${adb_report}" != "1" ] || [ ! -x "${adb_dumpcmd}" ] && return 0
+
+	[ ! -d "${adb_reportdir}" ] && [ -d "${adb_reportdir%/*}" ] && mkdir "${adb_reportdir}"
+	if [ -z "${adb_repiface}" ]; then
+		network_get_device adb_repiface "lan"
+		[ -z "${adb_repiface}" ] && network_get_physdev adb_repiface "lan"
+		adb_repiface="${adb_repiface:-"any"}"
+		uci_set adblock global adb_repiface "${adb_repiface}"
+		f_uci "adblock"
+	fi
+	for port in ${adb_repport}; do
+		[ -n "${filter}" ] && filter="${filter} or "
+		filter="${filter}(udp port ${port}) or (tcp port ${port})"
+	done
+	filter="(${filter}) and greater 28"
+	[ -n "${adb_repfilter}" ] && filter="${filter} and (${adb_repfilter})"
+
+	if [ -d "${adb_reportdir}" ]; then
+		cfg="${adb_repiface}|${adb_repport}|${adb_repfilter}|${adb_repchunksize}|${adb_repchunkcnt}"
+		if [ "$("${adb_catcmd}" "${adb_reportdir}/adb_report.cfg" 2>/dev/null)" != "${cfg}" ]; then
+			"${adb_rmcmd}" -f "${adb_reportdir}"/adb_report.pcap*
+			printf '%s\n' "${cfg}" >"${adb_reportdir}/adb_report.cfg"
+		fi
+		f_log "info" "tcpdump capture starting for interface: ${adb_repiface}, port: ${adb_repport}, filter: ${adb_repfilter:-"-"}, dir: ${adb_reportdir}"
+		exec "${adb_dumpcmd}" --immediate-mode -nn -p -s0 -i "${adb_repiface}" "${filter}" \
+			-C "${adb_repchunksize}" -W "${adb_repchunkcnt}" \
+			-w "${adb_reportdir}/adb_report.pcap"
+	else
+		f_log "info" "the reporting directory '${adb_reportdir}' does not exist/is not mounted yet, please set 'adb_reportdir' accordingly"
+	fi
+}
+
+# escape html special characters, the output ends with a newline
+#
+f_html() {
+	printf '%s\n' "${1}" | "${adb_sedcmd}" 's/&/\&amp;/g;s/</\&lt;/g;s/>/\&gt;/g'
 }
 
 # check & set environment
@@ -256,14 +267,28 @@ f_env() {
 # load adblock config
 #
 f_conf() {
+	local adb_options
+
+	# documented UCI options, all other option names are ignored
+	#
+	adb_options=" adb_allowdnsv4 adb_allowdnsv6 adb_allowurl adb_backupdir adb_basedir adb_blockdnsv4 adb_blockdnsv6
+		adb_bridgednsv4 adb_bridgednsv6 adb_cores adb_debug adb_dns adb_dnsdir adb_dnsflush adb_dnsinstance adb_dnsshift
+		adb_dnstimeout adb_enabled adb_feed adb_feedfile adb_fetchcmd adb_fetchinsecure adb_fetchretry
+		adb_hag_feed adb_ipf_feed adb_jail adb_lookupdomain adb_mail adb_mailprofile adb_mailreceiver adb_mailsender
+		adb_mailtopic adb_map adb_nftallow adb_nftblock adb_nftbridge adb_nftdevallow adb_nftdevblock adb_nftdevforce
+		adb_nftforce adb_nftmacallow adb_nftmacblock adb_nftmacremote adb_nftportforce adb_nftremote adb_nftremotetimeout
+		adb_nicelimit adb_remotednsv4 adb_remotednsv6 adb_repchunkcnt adb_repchunksize adb_repfilter adb_repiface
+		adb_report adb_reportdir adb_repport adb_represolve adb_safesearch adb_safesearchlist adb_shw_feed adb_srv_feed
+		adb_stb_feed adb_tld adb_trigger adb_triggerdelay adb_utc_feed "
+	set -- ${adb_options}
+	adb_options="${*}"
+
 	config_cb() {
 		option_cb() {
 			local option="${1}" value="${2}"
 
-			case "${option}" in
-			*[!a-zA-Z0-9_]*) ;;
-
-			*)
+			case " ${adb_options} " in
+			*" ${option} "*)
 				[ -n "${value}" ] && eval "${option}=\"\${value}\""
 				;;
 			esac
@@ -271,10 +296,8 @@ f_conf() {
 		list_cb() {
 			local append option="${1}" value="${2}"
 
-			case "${option}" in
-			*[!a-zA-Z0-9_]*) ;;
-
-			*)
+			case " ${adb_options} " in
+			*" ${option} "*)
 				eval "append=\"\${${option}}\""
 				if [ -n "${append}" ]; then
 					eval "${option}=\"\${append} \${value}\""
@@ -286,6 +309,103 @@ f_conf() {
 		}
 	}
 	config_load adblock
+}
+
+# validate a single value
+#
+f_chkval() {
+	local octet hex="[0-9A-Fa-f][0-9A-Fa-f]" type="${1}" value="${2}"
+
+	case "${type}" in
+	"dev")
+		case "${value}" in
+		"" | -* | *[!A-Za-z0-9._@-]*)
+			return 1
+			;;
+		esac
+		;;
+	"port" | "timeout")
+		case "${value}" in
+		"" | 0* | *[!0-9]*)
+			return 1
+			;;
+		esac
+		[ "${#value}" -le "5" ] || return 1
+		if [ "${type}" = "port" ]; then
+			[ "${value}" -le "65535" ] || return 1
+		else
+			[ "${value}" -le "300" ] || return 1
+		fi
+		;;
+	"mac")
+		case "${value}" in
+		${hex}:${hex}:${hex}:${hex}:${hex}:${hex}) ;;
+
+		*)
+			return 1
+			;;
+		esac
+		;;
+	"ip4")
+		case "${value}" in
+		"" | *[!0-9.]* | *..* | .* | *.)
+			return 1
+			;;
+		esac
+		set -- ${value//./ }
+		[ "${#}" = "4" ] || return 1
+		for octet in "${@}"; do
+			[ "${#octet}" -le "3" ] && [ "${octet}" -le "255" ] || return 1
+		done
+		;;
+	"ip6")
+		case "${value}" in
+		"" | *[!0-9A-Fa-f:.]* | *:*:*:*:*:*:*:*:*:*)
+			return 1
+			;;
+		*:*) ;;
+
+		*)
+			return 1
+			;;
+		esac
+		[ "${#value}" -le "45" ] || return 1
+		;;
+	*)
+		return 1
+		;;
+	esac
+	return 0
+}
+
+# validate options, invalid values are removed (lists) or reset to the default (single values) and logged
+#
+f_chkopt() {
+	local option value values result default="${1}" type="${2}"
+
+	shift 2
+	for option in "${@}"; do
+		eval "values=\"\${${option}}\""
+		if [ "${default}" = "list" ]; then
+			result=""
+			set -f
+			for value in ${values}; do
+				if f_chkval "${type}" "${value}"; then
+					result="${result:+${result} }${value}"
+				else
+					f_log "info" "invalid value '${value}' in option '${option}' removed"
+				fi
+			done
+			set +f
+		else
+			result="${values}"
+			if ! f_chkval "${type}" "${values}"; then
+				f_log "info" "invalid value '${values}' in option '${option}' reset to '${default}'"
+				result="${default}"
+			fi
+		fi
+		eval "${option}=\"\${result}\""
+	done
 }
 
 # domain validation
@@ -592,7 +712,15 @@ f_fetch() {
 	# check if the configured fetch utility is available and has SSL support,
 	# if not try to find an alternative with SSL support or log an error if not found
 	#
-	adb_fetchcmd="$(command -v "${adb_fetchcmd}" 2>/dev/null)"
+	case "${adb_fetchcmd}" in
+	"" | "curl" | "wget" | "uclient-fetch") ;;
+
+	*)
+		f_log "info" "unsupported download utility '${adb_fetchcmd}', falling back to auto-detection"
+		adb_fetchcmd=""
+		;;
+	esac
+	[ -n "${adb_fetchcmd}" ] && adb_fetchcmd="$(command -v "${adb_fetchcmd}" 2>/dev/null)"
 	if [ -z "${adb_fetchcmd}" ]; then
 		fetch_list="curl wget-ssl libustream-openssl libustream-wolfssl libustream-mbedtls"
 		for fetch in ${fetch_list}; do
@@ -631,19 +759,19 @@ f_fetch() {
 	case "${adb_fetchcmd##*/}" in
 	"curl")
 		[ "${adb_fetchinsecure}" = "1" ] && insecure="--insecure"
-		adb_fetchparm="${adb_fetchparm:-"${insecure} --connect-timeout 20 --speed-time 20 --retry-delay 10 --retry $((adb_fetchretry - 1)) --retry-all-errors --fail --silent --globoff --show-error --location -o"}"
+		adb_fetchparm="${insecure} --connect-timeout 20 --speed-time 20 --retry-delay 10 --retry $((adb_fetchretry - 1)) --retry-all-errors --fail --silent --globoff --show-error --location -o"
 		adb_etagparm="${insecure} --connect-timeout 5 --max-time 10 --fail --silent --globoff --location --head"
 		adb_geoparm="${insecure} --connect-timeout 5 --max-time 10 --fail --silent --globoff --show-error --location"
 		;;
 	"wget")
 		[ "${adb_fetchinsecure}" = "1" ] && insecure="--no-check-certificate"
-		adb_fetchparm="${adb_fetchparm:-"${insecure} --no-cache --no-cookies --timeout=20 --waitretry=10 --tries=${adb_fetchretry} --retry-connrefused -O"}"
+		adb_fetchparm="${insecure} --no-cache --no-cookies --timeout=20 --waitretry=10 --tries=${adb_fetchretry} --retry-connrefused -O"
 		adb_etagparm="${insecure} --tries=1 --timeout=5 --spider --server-response"
 		adb_geoparm="${insecure} --tries=1 --timeout=5 --quiet -O-"
 		;;
 	"uclient-fetch")
 		[ "${adb_fetchinsecure}" = "1" ] && insecure="--no-check-certificate"
-		adb_fetchparm="${adb_fetchparm:-"${insecure} --timeout=20 -O"}"
+		adb_fetchparm="${insecure} --timeout=20 -O"
 		adb_geoparm="${insecure} --timeout=5 --quiet -O-"
 		;;
 	esac
@@ -1164,7 +1292,7 @@ f_urlhost() {
 # backup/restore/remove blocklists
 #
 f_list() {
-	local file files item array safe_url safe_ips safe_cname safe_domains ip out_rc file_name name
+	local file files item array safe_url safe_ips safe_cname safe_domains ip out_rc file_name name allow_url allow_rc
 	local mode="${1}" src_name="${2:-"${src_name}"}" in_rc="${src_rc:-0}" use_cname="0"
 
 	case "${mode}" in
@@ -1176,35 +1304,49 @@ f_list() {
 				file_name="${adb_tmpfile}.${src_name}"
 				f_chkdom local 1 <"${adb_blocklist}" >"${adb_tmpdir}/tmp.raw.${src_name}"
 				if [ "${adb_tld}" = "1" ]; then
-					if [ -s "${adb_tmpdir}/tmp.rem.allowlist" ]; then
-						"${adb_awkcmd}" '
-									NR==FNR { member[$1]; next }
-									!($1 in member) {
-										n = split($1, seg, ".")
-										for (f = n; f > 1; f--) printf "%s.", seg[f]
-										print seg[1]
-									}
-								' "${adb_tmpdir}/tmp.rem.allowlist" "${adb_tmpdir}/tmp.raw.${src_name}"
-					else
-						"${adb_awkcmd}" 'BEGIN{FS="."}NF==2{print $2"."$1;next}NF==3{print $3"."$2"."$1;next}{for(f=NF;f>1;f--)printf "%s.",$f;print $1}' "${adb_tmpdir}/tmp.raw.${src_name}"
-					fi | "${adb_sortcmd}" ${adb_srtopts} -u >"${file_name}"
-					out_rc="${?}"
+					"${adb_awkcmd}" 'BEGIN{FS="."}NF==2{print $2"."$1;next}NF==3{print $3"."$2"."$1;next}{for(f=NF;f>1;f--)printf "%s.",$f;print $1}' "${adb_tmpdir}/tmp.raw.${src_name}" |
+						"${adb_sortcmd}" ${adb_srtopts} -u >"${file_name}" 2>>"${adb_errorlog}"
 				else
-					if [ -s "${adb_tmpdir}/tmp.rem.allowlist" ]; then
-						"${adb_awkcmd}" 'NR==FNR{member[$1];next}!($1 in member)' "${adb_tmpdir}/tmp.rem.allowlist" "${adb_tmpdir}/tmp.raw.${src_name}" |
-							"${adb_sortcmd}" ${adb_srtopts} -u >"${file_name}" 2>>"${adb_errorlog}"
-					else
-						"${adb_sortcmd}" ${adb_srtopts} -u "${adb_tmpdir}/tmp.raw.${src_name}" 2>>"${adb_errorlog}" >"${file_name}"
-					fi
-					out_rc="${?}"
+					"${adb_sortcmd}" ${adb_srtopts} -u "${adb_tmpdir}/tmp.raw.${src_name}" 2>>"${adb_errorlog}" >"${file_name}"
 				fi
+				out_rc="${?}"
 			fi
 			;;
 		"allowlist")
-			if [ -f "${adb_allowlist}" ] && [ "${adb_dnsallow}" = "1" ]; then
+			if { [ -f "${adb_allowlist}" ] || [ -n "${adb_allowurl}" ]; } && [ "${adb_dnsallow}" = "1" ]; then
 				file_name="${adb_tmpdir}/tmp.raw.${src_name}"
-				[ "${adb_lookupdomain}" != "localhost" ] && { printf '%s\n' "${adb_lookupdomain}" | f_chkdom allow 1; } >"${file_name}"
-				f_chkdom allow 1 <"${adb_allowlist}" >>"${file_name}"
+				: >"${file_name}"
+				[ "${adb_lookupdomain}" != "localhost" ] && { printf '%s\n' "${adb_lookupdomain}" | f_chkdom allow 1; } >>"${file_name}"
+				[ -f "${adb_allowlist}" ] && f_chkdom allow 1 <"${adb_allowlist}" >>"${file_name}"
+
+				# remote allowlists, only the remote part is backed up and restored after a download error
+				#
+				if [ -n "${adb_allowurl}" ]; then
+					allow_rc="0"
+					: >"${adb_tmpdir}/tmp.raw.allowurl"
+					for allow_url in ${adb_allowurl}; do
+						f_urlhost "${allow_url}" >>"${file_name}"
+						if "${adb_fetchcmd}" ${adb_fetchparm} "${adb_tmpdir}/tmp.load.allowurl" "${allow_url}" 2>>"${adb_errorlog}"; then
+							f_chkdom allow 1 <"${adb_tmpdir}/tmp.load.allowurl" >>"${adb_tmpdir}/tmp.raw.allowurl"
+						else
+							f_log "info" "download of remote allowlist failed, url: ${allow_url}"
+							allow_rc="4"
+						fi
+						"${adb_rmcmd}" -f "${adb_tmpdir}/tmp.load.allowurl"
+					done
+					if [ "${allow_rc}" = "0" ]; then
+						if [ -s "${adb_tmpdir}/tmp.raw.allowurl" ]; then
+							"${adb_gzipcmd}" -cf "${adb_tmpdir}/tmp.raw.allowurl" >"${adb_backupdir}/adblock.allowurl.gz"
+						else
+							"${adb_rmcmd}" -f "${adb_backupdir}/adblock.allowurl.gz"
+						fi
+					elif [ -s "${adb_backupdir}/adblock.allowurl.gz" ]; then
+						"${adb_zcatcmd}" "${adb_backupdir}/adblock.allowurl.gz" >"${adb_tmpdir}/tmp.raw.allowurl"
+						f_log "info" "remote allowlist restored from backup"
+					fi
+					"${adb_catcmd}" "${adb_tmpdir}/tmp.raw.allowurl" >>"${file_name}"
+					"${adb_rmcmd}" -f "${adb_tmpdir}/tmp.raw.allowurl"
+				fi
 				"${adb_catcmd}" "${file_name}" >"${adb_tmpdir}/tmp.rem.${src_name}"
 				f_dnsallow "${file_name}" >"${adb_tmpdir}/tmp.add.${src_name}"
 				out_rc="${?}"
@@ -1374,6 +1516,7 @@ f_list() {
 		if [ "${adb_safesearch}" = "1" ] && [ "${adb_dnssafesearch}" = "1" ]; then
 			files="${files} ! -name safesearch.google.gz"
 		fi
+		[ -n "${adb_allowurl}" ] && files="${files} ! -name adblock.allowurl.gz"
 		"${adb_findcmd}" "${adb_backupdir}" -maxdepth 1 -type f -name '*.gz' ${files} -print0 2>>"${adb_errorlog}" | "${adb_xargscmd}" -0r "${adb_rmcmd}" -f
 
 		# merge files
@@ -1391,8 +1534,23 @@ f_list() {
 	"final")
 		src_name=""
 		file_name="${adb_finaldir}/${adb_dnsfile}"
-		[ -s "${adb_tmpdir}/tmp.add.allowlist" ] &&
-			"${adb_sortcmd}" ${adb_srtopts} -u "${adb_tmpdir}/tmp.add.allowlist" -o "${adb_tmpdir}/tmp.add.allowlist"
+		# rebuild the dns allow entries, drop allowlisted domains that are already covered by an allowlisted parent domain
+		#
+		if [ -s "${adb_tmpdir}/tmp.rem.allowlist" ]; then
+			"${adb_awkcmd}" '
+				NR == FNR { allow[$0]; next }
+				!($0 in seen) {
+					seen[$0]
+					dom = $0
+					while ((pos = index(dom, ".")) > 0) {
+						dom = substr(dom, pos + 1)
+						if (dom in allow) next
+					}
+					print
+				}
+			' "${adb_tmpdir}/tmp.rem.allowlist" "${adb_tmpdir}/tmp.rem.allowlist" |
+				"${adb_sortcmd}" ${adb_srtopts} -u | f_dnsallow >"${adb_tmpdir}/tmp.add.allowlist"
+		fi
 		{
 			[ -n "${adb_dnsheader}" ] && printf '%b' "${adb_dnsheader}"
 			[ -s "${adb_tmpdir}/tmp.add.allowlist" ] && "${adb_catcmd}" "${adb_tmpdir}/tmp.add.allowlist"
@@ -1417,6 +1575,33 @@ f_list() {
 
 	f_log "debug" "f_list   ::: name: ${src_name:-"-"}, mode: ${mode}, cnt: ${adb_cnt}, in_rc: ${in_rc}, out_rc: ${out_rc}"
 	return "${out_rc}"
+}
+
+# drop allowlisted (sub-) domains without top level domain compression
+#
+f_allow() {
+	local cnt_allow source="${1}" temp_allow="${1}.allow" allow="${adb_tmpdir}/tmp.rem.allowlist"
+
+	[ -s "${allow}" ] || return 0
+	if "${adb_awkcmd}" -v allow="${allow}" '
+		BEGIN { while ((getline line <allow) > 0) del[line] }
+		{
+			if ($0 in del) next
+			dom = $0
+			while ((pos = index(dom, ".")) > 0) {
+				dom = substr(dom, pos + 1)
+				if (dom in del) next
+			}
+			print
+		}
+	' "${source}" >"${temp_allow}"; then
+		"${adb_mvcmd}" -f "${temp_allow}" "${source}"
+		[ "${adb_debug}" = "1" ] && cnt_allow="$(f_count allow "${source}" "var")"
+	else
+		"${adb_rmcmd}" -f "${temp_allow}"
+	fi
+
+	f_log "debug" "f_allow  ::: name: -, cnt: ${adb_cnt:-"-"}, cnt_allow: ${cnt_allow:-"-"}"
 }
 
 # top level domain compression
@@ -1534,16 +1719,37 @@ f_switch() {
 	f_rmtemp
 }
 
+# run a command with a time limit in seconds
+#
+f_timeout() {
+	local rc limit="${1}" marker="${2}"
+
+	shift 2
+	if [ -n "${adb_timeoutcmd}" ]; then
+		"${adb_timeoutcmd}" "${limit}" "${@}" 2>>"${adb_errorlog}"
+	else
+		"${@}"
+	fi
+	rc="${?}"
+	case "${rc}" in
+	"124" | "143")
+		[ -n "${marker}" ] && : >"${marker}"
+		;;
+	esac
+	return "${rc}"
+}
+
 # search blocklist for certain (sub-)domains
 #
 f_search() {
-	local rc cnt res search result result_tmp result_flag result_tc backup_tmp prefix suffix field search_start search_end search_timeout="90" domain="${1}" tld query
+	local rc cnt rem res search result result_tmp result_flag result_tc backup_tmp prefix suffix field search_start search_end search_timeout="50" domain="${1}" tld query
 
 	# prepare result files
 	#
 	result="${adb_rundir}/adblock.search"
 	result_tmp="${adb_rundir}/adblock.search.tmp"
 	result_flag="${adb_rundir}/adblock.search.flag"
+	result_tc="${adb_rundir}/adblock.search.tc"
 
 	# input validation
 	#
@@ -1644,13 +1850,16 @@ f_search() {
 	if [ -d "${adb_backupdir}" ]; then
 		search="${query//./\\.}"
 		printf '%s\n%s\n%s\n' ":::" "::: domain '${query}' in backups and in local block-/allowlist" ":::" >>"${result_tmp}"
-		"${adb_rmcmd}" -f "${result_flag}" "${adb_rundir}"/adblock.search.frag.*
-		result_tc=""
+		"${adb_rmcmd}" -f "${result_flag}" "${result_tc}" "${adb_rundir}"/adblock.search.frag.*
 		cnt="1"
+
+		# the whole search is limited to search_timeout
+		#
 		for file in "${adb_backupdir}/adb_list".*.gz "${adb_blocklist}" "${adb_allowlist}"; do
 			read -r search_end _ </proc/uptime
-			if [ "$((${search_end%.*} - search_start))" -gt "${search_timeout}" ]; then
-				result_tc="1"
+			rem="$((search_timeout - (${search_end%.*} - search_start)))"
+			if [ "${rem}" -le "0" ]; then
+				: >"${result_tc}"
 				break
 			fi
 
@@ -1661,16 +1870,16 @@ f_search() {
 				suffix="${file##*.}"
 				if [ "${suffix}" = "gz" ]; then
 					if [ "${adb_tld}" = "1" ]; then
-						"${adb_zcatcmd}" "${file}" 2>>"${adb_errorlog}" |
+						f_timeout "${rem}" "${result_tc}" "${adb_zcatcmd}" "${file}" 2>>"${adb_errorlog}" |
 							"${adb_awkcmd}" 'BEGIN{FS="."}NF==2{print $2"."$1;next}NF==3{print $3"."$2"."$1;next}{for(f=NF;f>1;f--)printf "%s.",$f;print $1}' |
 							"${adb_awkcmd}" -v f="${file##*/}" "BEGIN{rc=1};/^($search|.*\\.${search})\$/{i++;if(i<=3){printf \"  + %-30s%s\n\",f,\$1;rc=0}else if(i==4){printf \"  + %-30s%s\n\",f,\"[...]\"}};END{exit rc}" >"${backup_tmp}"
 					else
-						"${adb_zcatcmd}" "${file}" 2>>"${adb_errorlog}" |
+						f_timeout "${rem}" "${result_tc}" "${adb_zcatcmd}" "${file}" 2>>"${adb_errorlog}" |
 							"${adb_awkcmd}" -v f="${file##*/}" "BEGIN{rc=1};/^($search|.*\\.${search})\$/{i++;if(i<=3){printf \"  + %-30s%s\n\",f,\$1;rc=0}else if(i==4){printf \"  + %-30s%s\n\",f,\"[...]\"}};END{exit rc}" >"${backup_tmp}"
 					fi
 					rc="${?}"
 				else
-					"${adb_awkcmd}" -v f="${file##*/}" "BEGIN{rc=1};/^($search|.*\\.${search})\$/{i++;if(i<=3){printf \"  + %-30s%s\n\",f,\$1;rc=0}else if(i==4){printf \"  + %-30s%s\n\",f,\"[...]\"}};END{exit rc}" "${file}" >"${backup_tmp}"
+					f_timeout "${rem}" "${result_tc}" "${adb_awkcmd}" -v f="${file##*/}" "BEGIN{rc=1};/^($search|.*\\.${search})\$/{i++;if(i<=3){printf \"  + %-30s%s\n\",f,\$1;rc=0}else if(i==4){printf \"  + %-30s%s\n\",f,\"[...]\"}};END{exit rc}" "${file}" >"${backup_tmp}"
 					rc="${?}"
 				fi
 				if [ "${rc}" = "0" ]; then
@@ -1684,14 +1893,15 @@ f_search() {
 		done
 		wait
 
-		# if result_tc is set, it means that the search was stopped due to timeout and the result is truncated
+		# if result_tc exists, the search was stopped due to timeout and the result is truncated
 		#
-		if [ -n "${result_tc}" ]; then
+		if [ -f "${result_tc}" ]; then
 			printf '%s\n\n' "  - [...]" >>"${result_tmp}"
 		elif [ ! -f "${result_flag}" ]; then
 			printf '%s\n\n' "  - no match" >>"${result_tmp}"
 		fi
 	fi
+	"${adb_rmcmd}" -f "${result_tc}"
 	"${adb_mvcmd}" -f "${result_tmp}" "${result}"
 	"${adb_catcmd}" "${result}" 2>>"${adb_errorlog}"
 }
@@ -1867,7 +2077,7 @@ f_log() {
 #
 f_main() {
 	local src_name src_domain src_rset src_url src_cat src_item src_list src_entries src_suffix src_rc entry cnt
-	local src_tmpcat src_tmparchive src_tmpload src_tmprmfile src_tmpfile rm_file seen_domains feed_restore map_domain
+	local src_tmpcat src_tmparchive src_tmpload src_tmprmfile src_tmpfile rm_file seen_domains feed_restore map_domain tld_mode
 
 	# allow- and blocklist preparation
 	#
@@ -1928,6 +2138,17 @@ f_main() {
 			printf '%s\n' "${map_domain}" | f_dnsallow >>"${adb_tmpdir}/tmp.add.allowlist"
 			printf '%s\n' "${map_domain}" >>"${adb_tmpdir}/tmp.rem.allowlist"
 		fi
+	fi
+
+	# remove the feed backups after a change of the tld mode, as the backups are stored in the format of the former mode
+	#
+	if [ -d "${adb_backupdir}" ]; then
+		tld_mode="$("${adb_catcmd}" "${adb_backupdir}/adblock.tld" 2>/dev/null)"
+		if [ -n "${tld_mode}" ] && [ "${tld_mode}" != "${adb_tld}" ]; then
+			"${adb_findcmd}" "${adb_backupdir}" -maxdepth 1 -type f -name 'adb_list.*.gz' -exec "${adb_rmcmd}" -f {} +
+			f_log "info" "tld mode changed, feed backups removed"
+		fi
+		[ "${tld_mode}" != "${adb_tld}" ] && printf '%s\n' "${adb_tld}" >"${adb_backupdir}/adblock.tld"
 	fi
 
 	# main loop
@@ -2000,13 +2221,6 @@ f_main() {
 		# category handling for feeds with fixed categories
 		#
 		case "${src_name}" in
-		"1hosts")
-			src_cat="${adb_hst_feed}"
-			if [ -z "${src_cat}" ]; then
-				f_log "info" "feed '${src_name}' requires category configuration, skipping"
-				continue
-			fi
-			;;
 		"hagezi")
 			src_cat="${adb_hag_feed}"
 			if [ -z "${src_cat}" ]; then
@@ -2016,6 +2230,20 @@ f_main() {
 			;;
 		"ipfire_dbl")
 			src_cat="${adb_ipf_feed}"
+			if [ -z "${src_cat}" ]; then
+				f_log "info" "feed '${src_name}' requires category configuration, skipping"
+				continue
+			fi
+			;;
+		"services")
+			src_cat="${adb_srv_feed}"
+			if [ -z "${src_cat}" ]; then
+				f_log "info" "feed '${src_name}' requires category configuration, skipping"
+				continue
+			fi
+			;;
+		"shadowwhisperer")
+			src_cat="${adb_shw_feed}"
 			if [ -z "${src_cat}" ]; then
 				f_log "info" "feed '${src_name}' requires category configuration, skipping"
 				continue
@@ -2108,15 +2336,17 @@ f_main() {
 						src_rc="${?}"
 						if [ "${src_rc}" = "0" ] && [ -s "${src_tmparchive}" ]; then
 							src_suffix="${adb_src_suffix_utcapitole:-"domains"}"
-							src_entries="$(tar -tzf "${src_tmparchive}" 2>>"${adb_errorlog}" | "${adb_awkcmd}" \
+							src_entries="${src_tmparchive}.list"
+							tar -tzf "${src_tmparchive}" 2>>"${adb_errorlog}" | "${adb_awkcmd}" \
 								-v cats="${src_cat}" -v sfx="${src_suffix}" '
 									BEGIN { n = split(cats, c, " ") }
-									{ for (i = 1; i <= n; i++) if ($0 ~ "(^|/)" c[i] "/" sfx "$") print }')"
-							if [ -n "${src_entries}" ]; then
-								tar -xOzf "${src_tmparchive}" ${src_entries} 2>>"${adb_errorlog}" >"${src_tmpload}"
+									/^-/ { next }
+									{ for (i = 1; i <= n; i++) if ($0 ~ "(^|/)" c[i] "/" sfx "$") print }' >"${src_entries}"
+							if [ -s "${src_entries}" ]; then
+								tar -xOzf "${src_tmparchive}" -T "${src_entries}" 2>>"${adb_errorlog}" >"${src_tmpload}"
 								src_rc="${?}"
 							fi
-							: >"${src_tmparchive}"
+							: >"${src_tmparchive}" >"${src_entries}"
 						fi
 					fi
 				else
@@ -2144,10 +2374,14 @@ f_main() {
 	#
 	[ "${adb_action}" = "reload" ] && f_etag "${adb_feed}" "" "" "" "sweep"
 
-	# tld compression and dns restart
+	# tld compression resp. allowlist filter and dns restart
 	#
 	if f_list merge && [ -s "${adb_tmpdir}/${adb_dnsfile}" ]; then
-		[ "${adb_tld}" = "1" ] && f_tld "${adb_tmpdir}/${adb_dnsfile}"
+		if [ "${adb_tld}" = "1" ]; then
+			f_tld "${adb_tmpdir}/${adb_dnsfile}"
+		else
+			f_allow "${adb_tmpdir}/${adb_dnsfile}"
+		fi
 		f_list final
 	else
 		printf '%b' "${adb_dnsheader}" >"${adb_finaldir}/${adb_dnsfile}"
@@ -2163,12 +2397,23 @@ f_main() {
 	f_rmtemp
 }
 
+# geoip lookup for the map, only a valid json object with a successful lookup is passed through
+#
+f_geo() {
+	local geo feed="${1}" query="${2}"
+
+	geo="$("${adb_fetchcmd}" ${adb_geoparm} "${adb_geourl}/${query}" 2>>"${adb_errorlog}")"
+	if [ "$(printf '%s' "${geo}" | "${adb_jsoncmd}" -ql1 -e '@.status' 2>>"${adb_errorlog}")" = "success" ]; then
+		printf ',{"%s": %s}\n' "${feed}" "${geo}"
+	fi
+}
+
 # trace dns queries via tcpdump and prepare a report
 #
 f_report() {
 	local report_raw report_txt content status total start end start_date start_time end_date end_time blocked percent top_list top array item index value key key_list
 	local domain rc map_seen ip request requests iface_v4 iface_v6 ip_v4 ip_v6 map_jsn cnt report_srt report_jsn top_tmpclients top_tmpdomains top_tmpblocked
-	local file jsn resolve="-nn" action="${1}" top_count="${2:-"10"}" res_count="${3:-"50"}" search="${4:-"+"}"
+	local file jsn eflag resolve="-nn" action="${1}" top_count="${2:-"10"}" res_count="${3:-"50"}" search="${4:-"+"}"
 
 	report_raw="${adb_reportdir}/adb_report.raw"
 	report_srt="${adb_reportdir}/adb_report.srt"
@@ -2185,12 +2430,13 @@ f_report() {
 		: >"${report_srt}" >"${report_txt}" >"${report_jsn}" >"${map_jsn}"
 		: >"${top_tmpclients}" >"${top_tmpdomains}" >"${top_tmpblocked}"
 		[ "${adb_represolve}" = "1" ] && resolve=""
+		[ "${adb_repiface}" != "any" ] && eflag="-e"
 		[ "${action}" = "gen" ] && printf '%s\n' "0" >"${adb_rundir}/adblock.report"
 		cnt="1"
 		for file in "${adb_reportdir}/adb_report.pcap"*; do
 			[ -s "${file}" ] || continue
 			(
-				"${adb_dumpcmd}" ${resolve} --immediate-mode -tttt -T domain -r "${file}" 2>/dev/null |
+				"${adb_dumpcmd}" ${resolve} ${eflag} --immediate-mode -tttt -T domain -r "${file}" 2>/dev/null |
 					"${adb_awkcmd}" -v repiface="${adb_repiface}" '
 					BEGIN {
 						pending = 0
@@ -2205,11 +2451,20 @@ f_report() {
 						date = $1
 						split($2, t, ":")
 						time = t[1] ":" t[2] ":" substr(t[3],1,2)
-						interface = repiface
-						client = $4
+						# client/interface detection
+						vlan = ""
+						for (i = 3; i < NF; i++) {
+							if ($i == "vlan") {
+								vlan = $(i+1)
+								sub(/,$/, "", vlan)
+							}
+							if ($i == ">" && $(i+1) ~ /:$/) break
+						}
+						client = $(i-1)
 						if (repiface == "any") {
-							interface = $3
-							client = $6
+							interface = ($3 ~ /^IP6?$/) ? "any" : $3
+						} else {
+							interface = (vlan != "") ? repiface "." vlan : repiface
 						}
 						sub(/\.[0-9]+$/, "", client)
 						domain = $(NF-1)
@@ -2430,8 +2685,7 @@ f_report() {
 			printf '%s' ",[{}" >"${map_jsn}"
 			for ip in ${ip_v4} ${ip_v6}; do
 				(
-					"${adb_fetchcmd}" ${adb_geoparm} "${adb_geourl}/${ip}" 2>>"${adb_errorlog}" |
-						"${adb_awkcmd}" -v feed="homeIP" '{printf ",{\"%s\": %s}\n",feed,$0}' >"${map_jsn}.${cnt}"
+					f_geo "homeIP" "${ip}" >"${map_jsn}.${cnt}"
 				) &
 				[ "${cnt}" -ge "${adb_cores}" ] && wait -n
 				cnt="$((cnt + 1))"
@@ -2454,8 +2708,7 @@ f_report() {
 							*)
 								map_seen="${map_seen} ${domain} "
 								(
-									"${adb_fetchcmd}" ${adb_geoparm} "${adb_geourl}/${domain}" 2>>"${adb_errorlog}" |
-										"${adb_awkcmd}" -v feed="${domain}" '{printf ",{\"%s\": %s}\n",feed,$0}' >"${map_jsn}.${cnt}"
+									f_geo "${domain}" "${domain}" >"${map_jsn}.${cnt}"
 								) &
 								[ "${cnt}" -ge "${adb_cores}" ] && wait -n
 								cnt="$((cnt + 1))"
@@ -2601,6 +2854,7 @@ adb_loggercmd="$(f_cmd logger)"
 adb_lookupcmd="$(f_cmd nslookup)"
 adb_xargscmd="$(f_cmd xargs)"
 adb_flockcmd="$(f_cmd flock)"
+adb_timeoutcmd="$(f_cmd timeout optional)"
 adb_dumpcmd="$(f_cmd tcpdump optional)"
 adb_mailcmd="$(f_cmd msmtp optional)"
 adb_logreadcmd="$(f_cmd logread optional)"
@@ -2640,6 +2894,9 @@ case "${adb_action}" in
 	;;
 "search")
 	f_search "${2}"
+	;;
+"dump")
+	f_dump
 	;;
 "boot" | "start" | "reload")
 	f_env

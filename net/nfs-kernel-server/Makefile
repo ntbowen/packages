@@ -7,9 +7,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=nfs-kernel-server
-PKG_VERSION:=2.9.1
+PKG_VERSION:=3.2.1
 PKG_RELEASE:=1
-PKG_HASH:=302846343bf509f8f884c23bdbd0fe853b7f7cbb6572060a9082279d13b21a2c
+PKG_HASH:=a54163d8dd589fc87048c6029011bda101a580c27770a377558be2422a976afb
 
 PKG_SOURCE:=nfs-utils-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=@KERNEL/linux/utils/nfs-utils/$(PKG_VERSION)
@@ -22,7 +22,7 @@ PKG_BUILD_DIR:=$(BUILD_DIR)/nfs-utils-$(PKG_VERSION)
 PKG_INSTALL:=1
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_DEPENDS:=$(PKG_NAME)/host libevent2 libnl
-HOST_BUILD_DEPENDS:=libtirpc/host
+HOST_BUILD_DEPENDS:=libtirpc/host libnl/host
 PKG_CONFIG_DEPENDS:=CONFIG_IPV6
 
 include $(INCLUDE_DIR)/host-build.mk
@@ -33,7 +33,7 @@ define Package/nfs-kernel-server/Default
 	SECTION:=net
 	CATEGORY:=Network
 	SUBMENU:=Filesystem
-	DEPENDS:=+libblkid +libuuid +libtirpc +lsqlite3 +libxml2 +libnl
+  DEPENDS:=+libblkid +libuuid +libtirpc +libsqlite3 +libxml2 +libnl
 	URL:=https://nfs.sourceforge.net/
 endef
 
@@ -73,7 +73,7 @@ endef
 define Package/nfs-utils
 	$(call Package/nfs-utils/Default)
 	TITLE:=NFS mount and umount utils (NFSv3)
-	DEPENDS:=+libtirpc +libuuid
+  DEPENDS:=+libtirpc +libuuid +libnl-core +libnl-genl
 	CONFLICTS:=nfs-utils-v4
 	VARIANT:=v3
 endef
@@ -85,7 +85,7 @@ endef
 define Package/nfs-utils-v4
 	$(call Package/nfs-utils/Default)
 	TITLE:=NFS mount and umount utils (NFSv4.x)
-	DEPENDS:=+libtirpc +libuuid +libkeyutils +libdevmapper
+  DEPENDS:=+libtirpc +libuuid +libkeyutils +libdevmapper +libnl-core +libnl-genl
 	VARIANT:=v4
 	PROVIDES:=nfs-utils
 endef
@@ -97,7 +97,7 @@ endef
 define Package/nfs-kernel-server-utils
 	$(call Package/nfs-kernel-server/Default)
 	TITLE:=NFS server utils
-	DEPENDS:=nfs-kernel-server +libtirpc
+  DEPENDS:=nfs-kernel-server +libtirpc +libnl-core +libnl-genl
 endef
 
 define Package/nfs-kernel-server-utils/description
@@ -195,11 +195,7 @@ HOST_CONFIGURE_VARS += \
 	ac_cv_lib_sqlite3_sqlite3_libversion_number=yes \
 	libsqlite3_cv_is_recent=yes \
 	ac_cv_header_libdevmapper_h=yes \
-	ac_cv_lib_devmapper_dm_task_create=yes \
-	LIBNL3_CFLAGS=" " \
-	LIBNL3_LIBS=" " \
-	LIBNLGENL3_CFLAGS=" " \
-	LIBNLGENL3_LIBS=" "
+	ac_cv_lib_devmapper_dm_task_create=yes
 
 define Host/Compile
 	$(MAKE) -C $(HOST_BUILD_DIR)/tools/rpcgen all
@@ -217,6 +213,7 @@ endef
 
 define Package/nfs-kernel-server-v4/conffiles
 /etc/exports
+/etc/nfs.conf
 endef
 
 define Package/nfs-utils/InstallDev
@@ -244,6 +241,7 @@ endef
 define Package/nfs-kernel-server-v4/install
 	$(INSTALL_DIR) $(1)/etc/config $(1)/usr/sbin $(1)/etc/init.d
 	$(INSTALL_DATA) ./files/nfsd.exports $(1)/etc/exports
+	$(INSTALL_DATA) ./files/nfsd.v4.nfs.conf $(1)/etc/nfs.conf
 	$(INSTALL_BIN) ./files/nfsd.v4.init $(1)/etc/init.d/nfsd
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/utils/statd/sm-notify $(1)/usr/sbin/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/utils/nfsd/nfsd $(1)/usr/sbin/rpc.nfsd

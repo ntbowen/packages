@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rtpmidid
-PKG_VERSION:=26.01
+PKG_VERSION:=26.12
 PKG_RELEASE:=1
 
 PKG_SOURCE_PROTO:=git

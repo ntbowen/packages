@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libmad
-PKG_VERSION:=0.16.4
+PKG_VERSION:=0.16.5
 PKG_RELEASE:=4
 
 PKG_SOURCE_PROTO:=git

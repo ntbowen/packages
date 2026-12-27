@@ -3,12 +3,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=telegraf
-PKG_VERSION:=1.40.2
+PKG_VERSION:=1.41.0
 PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/influxdata/telegraf/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=519fbd63603acdd23f924f36c49b3f31917f9d2469c17f0d8c584be3be29092b
+PKG_HASH:=8146fbfcff3a00c7031fa6f2a6cc94288d719d86fe70c717d5c7c66f2a69c5f8
 
 PKG_MAINTAINER:=Niklas Thorild <niklas@thorild.se>
 PKG_LICENSE:=MIT

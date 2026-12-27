@@ -1,13 +1,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=perl-xs-parse-sublike
-PKG_VERSION:=0.42
+PKG_VERSION:=0.44
 PKG_RELEASE:=1
 
 PKG_SOURCE_NAME:=XS-Parse-Sublike
 PKG_SOURCE_URL:=https://cpan.metacpan.org/authors/id/P/PE/PEVANS
 PKG_SOURCE:=$(PKG_SOURCE_NAME)-$(PKG_VERSION).tar.gz
-PKG_HASH:=4eeab874ac33285662caf28cf0d55cc6bc6d31017a7551f76732b1a59fbebdc6
+PKG_HASH:=a1ce931c6a73efca8864be455d3b599bea3551e1c186e3d8d32a98ff107679ca
 PKG_BUILD_DIR:=$(BUILD_DIR)/perl/$(PKG_SOURCE_NAME)-$(PKG_VERSION)
 
 PKG_MAINTAINER:=Jens Wagner <jens@wagner2013.de>

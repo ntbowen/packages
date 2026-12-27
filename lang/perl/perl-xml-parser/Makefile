@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=perl-xml-parser
-PKG_VERSION:=2.59
+PKG_VERSION:=2.61
 PKG_RELEASE:=1
 
 PKG_SOURCE_URL:=https://www.cpan.org/authors/id/T/TO/TODDR/
 PKG_SOURCE:=XML-Parser-$(PKG_VERSION).tar.gz
-PKG_HASH:=a358fd7c49f5e27717a644a9102bd21dc7fc25a415983279c59b1580e2b62a58
+PKG_HASH:=d9ff14ec95b1437c28e98767a5999d294f5e37f07447b72c0932d30ab1e74311
 
 PKG_MAINTAINER:=Marcel Denia <naoir@gmx.net>
 PKG_LICENSE:=GPL-1.0-or-later Artistic-1.0-Perl

@@ -8,13 +8,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=freeradius3
-PKG_VERSION:=3.2.10
+PKG_VERSION:=3.2.11
 PKG_VERSION_UNDERSCORE:=$(subst .,_,${PKG_VERSION})
 PKG_RELEASE:=1
 
 PKG_SOURCE:=freeradius-server-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/FreeRADIUS/freeradius-server/releases/download/release_$(PKG_VERSION_UNDERSCORE)/
-PKG_HASH:=3e9f24439ce976c04e4c56441722a3bd18677a61dd17f67bc8863eb4ed36cd4b
+PKG_HASH:=505be573964cec270a9ae1b6d04f57581aa173f2dd48a2d24a8054e89bac3bdb
 
 PKG_MAINTAINER:=
 PKG_LICENSE:=GPL-2.0

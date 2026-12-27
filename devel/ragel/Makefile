@@ -6,7 +6,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ragel
-PKG_VERSION:=7.0.4
+PKG_VERSION:=7.1.0
 PKG_RELEASE:=1
 
 PKG_SOURCE_URL:=https://www.colm.net/files/ragel/

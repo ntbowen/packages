@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libyang-legacy
-PKG_VERSION:=3.13.6
+PKG_VERSION:=6.5.2
 PKG_RELEASE:=1
 
 PKG_SOURCE:=libyang-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/CESNET/libyang/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=5cd5018f39c830f97d70616c003990287ce5e820ae2792763a49e2a1f63af8d6
+PKG_HASH:=b86c52a0ec5cd33769e0519cf90c21effc304ea9eb70263dba8e75c4b7ccd7ec
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/libyang-$(PKG_VERSION)
 

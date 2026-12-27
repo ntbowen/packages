@@ -6,13 +6,13 @@ include $(TOPDIR)/rules.mk
 
 PKG_NPM_NAME:=bufferutil
 PKG_NAME:=node-$(PKG_NPM_NAME)
-PKG_VERSION:=4.1.0
+PKG_VERSION:=4.3.0
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NPM_NAME)-$(PKG_VERSION).tgz
 PKG_SOURCE_URL:=https://mirrors.tencent.com/npm/$(PKG_NPM_NAME)/-/ \
                 https://registry.npmjs.org/$(PKG_NPM_NAME)/-/
-PKG_HASH:=19af5978088739b8baf861a95ab4a1feb69a2d30830ced707c37920591046a87
+PKG_HASH:=eec8c1d0abc560d086577a04498737e37fb0b37f2a51a61f7ff8b6ae7c995109
 
 PKG_MAINTAINER:=Hirokazu MORIKAWA <morikw2@gmail.com>
 PKG_LICENSE:=MIT

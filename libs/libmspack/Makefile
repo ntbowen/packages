@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libmspack
 PKG_REALVERSION:=0.11alpha
-PKG_VERSION:=0.11_alpha
+PKG_VERSION:=0.12alpha
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_REALVERSION).tar.gz

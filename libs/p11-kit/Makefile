@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=p11-kit
-PKG_VERSION:=0.26.5
+PKG_VERSION:=0.26.6
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://github.com/p11-glue/p11-kit/releases/download/$(PKG_VERSION)
-PKG_HASH:=a5bc7bcbda92e69ca37b952631c6748ae9e507d81ef01db24d53a2bdea7e8770
+PKG_HASH:=0c4a6d445618b8938a76d545ce64baaf1c84e96847ab70b8a4bd7f5a1ef7b3b7
 
 PKG_MAINTAINER:=Nikos Mavrogiannopoulos <n.mavrogiannopoulos@gmail.com>
 PKG_LICENSE:=BSD-3-Clause

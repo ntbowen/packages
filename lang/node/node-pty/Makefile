@@ -6,13 +6,13 @@ include $(TOPDIR)/rules.mk
 
 PKG_NPM_NAME:=node-pty
 PKG_NAME:=$(PKG_NPM_NAME)
-PKG_VERSION:=1.2.0-beta.15
+PKG_VERSION:=1.2.0-beta.19
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NPM_NAME)-$(PKG_VERSION).tgz
 PKG_SOURCE_URL:=https://mirrors.tencent.com/npm/$(PKG_NPM_NAME)/-/ \
                 https://registry.npmjs.org/$(PKG_NPM_NAME)/-/
-PKG_HASH:=114ac80c3fe075eff76217a4122d135576582695f49c03a5da3835cdfc2f89c5
+PKG_HASH:=f0b9389d043f9419d6891b863738cc1bb74978e8eadf20a4af60b0fc510ffc8c
 
 PKG_MAINTAINER:=Hirokazu MORIKAWA <morikw2@gmail.com>
 PKG_LICENSE:=MIT

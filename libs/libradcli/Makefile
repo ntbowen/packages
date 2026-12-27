@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libradcli
-PKG_VERSION:=2.0.1
+PKG_VERSION:=2.0.4
 PKG_RELEASE:=1
 
 PKG_SOURCE:=radcli-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/radcli/radcli/tar.gz/$(PKG_VERSION)
-PKG_HASH:=e69f0be980536bb0dc6f75a7e8b50b0bbab0c92aa6f221aa4192dddc1e5bfcf3
+PKG_HASH:=72a850fb52629d1def90228561ba3572b837cab8cf4947546d22a02c2c200a60
 PKG_BUILD_DIR:=$(BUILD_DIR)/radcli-$(PKG_VERSION)
 
 PKG_INSTALL:=1

@@ -1,5 +1,5 @@
 'use strict';
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2020-2026 MOSSDeF, Stan Grishin (stangri@melmac.ca).
 //
 // Package constants, output symbols, and error/warning message catalog.
@@ -9,7 +9,7 @@
 const pkg = {
 	name: 'pbr',
 	version: 'dev-test',
-	compat: '33',
+	compat: '38',
 	config_file: '/etc/config/pbr',
 	debug_file: '/var/run/pbr.debug',
 	lock_file: '/var/run/pbr.lock',
@@ -30,7 +30,7 @@ const pkg = {
 	tor_config_file: '/etc/tor/torrc',
 	xray_iface_prefix: 'xray_',
 	url: function(fragment) {
-		return sprintf("https://docs.openwrt.melmac.ca/%s/%s/%s", this.name, split(this.version, '-')[0], fragment || '');
+		return sprintf("https://docs.mossdef.org/%s/%s/%s", this.name, split(this.version, '-')[0], fragment || '');
 	},
 };
 pkg.service_name = pkg.name + ' ' + pkg.version;
@@ -78,11 +78,14 @@ function get_text(code, cfg, ...args) {
 		errorPolicyProcessUnknownFwmark:       sprintf("Unknown packet mark for interface '%s'", a1),
 		errorPolicyProcessMismatchFamily:      sprintf("Mismatched IP family between in policy '%s'", a1),
 		errorPolicyProcessUnknownProtocol:     sprintf("Unknown protocol in policy '%s'", a1),
+		errorPolicyUnknownChain:               sprintf("Policy %s: unknown chain; use 'prerouting', 'forward' or 'output'", a1),
+		errorPolicyProtoPortNotSupported:      sprintf("Policy %s: this protocol cannot match a port; unset the port, otherwise nft rejects the whole ruleset", a1),
 		errorPolicyProcessInsertionFailed:     sprintf("Insertion failed for both IPv4 and IPv6 for policy '%s'", a1),
 		errorPolicyProcessInsertionFailedIpv4: sprintf("Insertion failed for IPv4 for policy '%s'", a1),
 		errorPolicyProcessUnknownEntry:        sprintf("Unknown entry in policy '%s'", a1),
 		errorInterfaceRoutingEmptyValues:      "Received empty tid/mark or interface name when setting up routing",
 		errorInterfaceMarkOverflow:            sprintf("Interface mark for '%s' exceeds the fwmask value", a1),
+		errorInterfacePriorityExhausted:       sprintf("No IP rule priority left to allocate for '%s'", a1),
 		errorFailedToResolve:                  sprintf("Failed to resolve '%s'", a1),
 		errorInvalidOVPNConfig:                sprintf("Invalid OpenVPN config for '%s' interface", a1),
 		errorNftMainFileInstall:               sprintf("Failed to install fw4 nft file '%s'", a1),
@@ -97,7 +100,6 @@ function get_text(code, cfg, ...args) {
 		errorDefaultFw4ChainMissing:           sprintf("Default fw4 chain '%s' is missing", a1),
 		errorRequiredBinaryMissing:            sprintf("Required binary '%s' is missing", a1),
 		errorInterfaceRoutingUnknownDevType:   sprintf("Unknown IPv6 Link type for device '%s'", a1),
-		errorInterfaceRoutingUnknownGateway:   sprintf("Unknown Gateway for device '%s'", a1),
 		errorUplinkDown:                       "Uplink/WAN interface is still down, increase value of 'procd_boot_trigger_delay' option",
 		errorMktempFileCreate:                 sprintf("Failed to create temporary file with mktemp mask: '%s'", a1),
 		errorSummary:                          sprintf("Errors encountered, please check %s", a1),
@@ -106,10 +108,15 @@ function get_text(code, cfg, ...args) {
 		errorNetifdMissingOption:              sprintf("Netifd setup: required option '%s' is missing", a1),
 		errorNetifdInvalidGateway4:            sprintf("Netifd setup: invalid value of netifd_interface_default option '%s'", a1),
 		errorNetifdInvalidGateway6:            sprintf("Netifd setup: invalid value of netifd_interface_default6 option '%s'", a1),
+		warningInterfaceRoutingUnknownGateway4: sprintf("Unknown IPv4 gateway for '%s'", a1),
+		warningInterfaceRoutingUnknownGateway6: sprintf("Unknown IPv6 gateway for '%s'", a1),
 		warningInvalidOVPNConfig:              sprintf("Invalid OpenVPN config for '%s' interface", a1),
 		warningResolverNotSupported:           sprintf("Resolver set (%s) is not supported on this system", cfg.resolver_set),
 		warningPolicyProcessCMD:               sprintf("'%s'", a1),
-		warningTorUnsetParams:                 sprintf("Please unset 'src_addr', 'src_port' and 'dest_port' for policy '%s'", a1),
+		warningPolicyProtoNoPort:              sprintf("Policy %s: 'proto' is ignored without a port, so every protocol is routed; set the port range to '0-65535' to match all of it", a1),
+		warningPolicyProtoPortless:            sprintf("Policy %s: this protocol cannot be matched by a policy and is ignored; to route ICMP use the 'Default ICMP Interface' setting instead", a1),
+		warningTorUnsetSrcPort:                sprintf("Please unset 'src_port' for policy '%s': it produces an invalid rule", a1),
+		warningTorUnsetDestPort:               sprintf("Please unset 'dest_port' for policy '%s': it is ignored", a1),
 		warningTorUnsetProto:                  sprintf("Please unset 'proto' or set 'proto' to 'all' for policy '%s'", a1),
 		warningTorUnsetChainNft:               sprintf("Please unset 'chain' or set 'chain' to 'prerouting' for policy '%s'", a1),
 		warningOutdatedLuciPackage:            sprintf("The WebUI application is outdated (version %s), please update it", a1),

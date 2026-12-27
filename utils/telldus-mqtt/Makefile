@@ -6,12 +6,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=telldus-mqtt
-PKG_VERSION:=0.4.1
+PKG_VERSION:=0.5
 PKG_RELEASE:=1
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/PeterFromSweden/telldus-mqtt.git
-PKG_SOURCE_VERSION:=ce6445ca4dc467d8870bba1e1b45ad6957d758e6
+PKG_SOURCE_VERSION:=388943471ddbe914c6f4b24bc62667b63280f5a8
 PKG_MIRROR_HASH:=20aa0e2d59ac8f37cc805f3b1a02559c278a99a577567d978ece264bac6bae61
 
 PKG_MAINTAINER:=Peter Liedholm <PeterFromSwe884@gmail.com>

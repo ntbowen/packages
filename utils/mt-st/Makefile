@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mt-st
-PKG_VERSION:=1.8
+PKG_VERSION:=1.10
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/iustin/mt-st/releases/download/v$(PKG_VERSION)
-PKG_HASH:=e0549f55185bfdc82220e6dd530a2470189dd8017ee109fe91867dc0d6ac43dd
+PKG_HASH:=69219b17c84c392d5dd6d65eb5726c7e8a7afd3b4ae9b6844168485e928d8b8b
 
 PKG_MAINTAINER:=Giuseppe Magnotta <giuseppe.magnotta@gmail.com>
 PKG_LICENSE:=GPL-2.0-or-later

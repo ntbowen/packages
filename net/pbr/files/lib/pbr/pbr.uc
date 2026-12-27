@@ -1,9 +1,13 @@
 'use strict';
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2020-2026 MOSSDeF, Stan Grishin (stangri@melmac.ca).
 //
 // Entry point: module wiring, service lifecycle, policy processing,
 // interface routing, netifd integration, status/rpcd.
+//
+// Two ucode divergences from JavaScript that bite here: for-in over an array
+// yields its values, not its indices (there is no for-of), and function
+// declarations are not hoisted, so a helper must appear before its callers.
 
 // ── Constants & Sub-module Factories ────────────────────────────────
 
@@ -55,6 +59,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	let _config_loaded = false;
 	let _loaded = false;
 	let _deferred_to_boot = false;
+	let _env_check_failed = false;
 
 	// ── Interface Registry Helpers ──────────────────────────────────────
 	
@@ -62,6 +67,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		state.errors = [];
 		state.warnings = [];
 		_deferred_to_boot = false;
+		_env_check_failed = false;
 		for (let k in keys(iface_registry))
 			delete iface_registry[k];
 	}
@@ -121,6 +127,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	};
 	forwarding.disable = function() {
 		load_config();
+		if (!cfg.enabled) return;
 		if (!cfg.strict_enforcement) return;
 		if (forwarding._read() == '0') return;
 		sh.run('/sbin/sysctl -w net.ipv4.ip_forward=0');
@@ -130,6 +137,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		output.okn();
 	};
 	forwarding.enable = function() {
+		load_config();
 		if (forwarding._read() != '1') {
 			sh.run('/sbin/sysctl -w net.ipv4.ip_forward=1');
 			sh.run('/sbin/sysctl -w net.ipv6.conf.all.forwarding=1');
@@ -157,20 +165,22 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			health_fail = true;
 		}
 		if (!nft.nft_check_element('table', 'fw4')) {
+			// Without the table its chains are missing too; one error says it.
 			push(state.errors, { code: 'errorDefaultFw4TableMissing', info: 'fw4' });
 			health_fail = true;
-		}
-		if (net.is_config_enabled('dns_policy') || net.is_tor_running()) {
-			if (!nft.nft_check_element('chain', 'dstnat')) {
-				push(state.errors, { code: 'errorDefaultFw4ChainMissing', info: 'dstnat' });
-				health_fail = true;
+		} else {
+			if (net.is_config_enabled('dns_policy') || net.is_tor_configured()) {
+				if (!nft.nft_check_element('chain', 'dstnat')) {
+					push(state.errors, { code: 'errorDefaultFw4ChainMissing', info: 'dstnat' });
+					health_fail = true;
+				}
 			}
-		}
-		let chains = split(pkg.chains_list, ' ');
-		for (let c in chains) {
-			if (!nft.nft_check_element('chain', 'mangle_' + c)) {
-				push(state.errors, { code: 'errorDefaultFw4ChainMissing', info: 'mangle_' + c });
-				health_fail = true;
+			let chains = split(pkg.chains_list, ' ');
+			for (let c in chains) {
+				if (!nft.nft_check_element('chain', 'mangle_' + c)) {
+					push(state.errors, { code: 'errorDefaultFw4ChainMissing', info: 'mangle_' + c });
+					health_fail = true;
+				}
 			}
 		}
 		if (cfg.resolver_set == 'dnsmasq.nftset' && !env.resolver_set_supported) {
@@ -232,6 +242,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			output.logger_debug(cfg.debug_performance, '[PERF-DEBUG] Detecting environment took ' + (end_time - start_time) + 's');
 			if (!_check_system_health()) {
 				output.failn();
+				_env_check_failed = true;
 				return false;
 			}
 			start_time = time();
@@ -276,44 +287,82 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		return true;
 	}
 	
+	// ── Address Exclusions ──────────────────────────────────────────────
+	
+	// nft has no OR between the match expressions of a rule, so every positive
+	// address type a policy names needs a rule of its own -- that is what makes
+	// src_addr/dest_addr a union of sources. Negated entries are the opposite:
+	// they are AND terms and belong ON those rules. Given a rule of its own a
+	// '!10.0.0.22' reads as "everything except 10.0.0.22", a catch-all that
+	// swallows exactly the traffic the policy was meant to leave alone.
+	//
+	// Resolve a policy's negated groups once, into the fragments appended to
+	// every rule it emits. classify_addr() keeps the families apart, so an IPv4
+	// exclusion only ever reaches the IPv4 rule and vice versa. 'matched' feeds
+	// the unknown-entry check in the callers.
+	// First word of an address list with the negation markers stripped, used to
+	// read a rule's address family. is_ipv4()/is_ipv6() do not accept a leading
+	// '!', so the markers have to come off before the family is tested.
+	function bare_first_word(raw) {
+		return V.str_first_word(replace('' + (raw || ''), /!/g, ''));
+	}
+
+	function collect_negations(list, addr, direction, iface, uid, name, use_resolver) {
+		let n4 = '', n6 = '', matched = '';
+		if (!addr) return { n4, n6, matched };
+		for (let fg in split(list, /\s+/)) {
+			let fv = V.filter_options(fg, addr);
+			if (!fv) continue;
+			matched += (matched ? ' ' : '') + fv;
+			let r = nft.classify_addr(fv, direction, iface, uid, name, use_resolver);
+			if (r.param4 && !r.empty4) n4 += (n4 ? ' ' : '') + r.param4;
+			if (r.param6 && !r.empty6) n6 += (n6 ? ' ' : '') + r.param6;
+		}
+		return { n4, n6, matched };
+	}
+	
 	// ── DNS Policy Routing ──────────────────────────────────────────────
 	
-	function dns_policy_routing(name, src_addr, dest_dns, uid, dest_dns_port, dest_dns_ipv4, dest_dns_ipv6) {
+	function dns_policy_routing(name, src_addr, dest_dns, uid, dest_dns_port, dest_dns_ipv4, dest_dns_ipv6, src_neg) {
 		let nft_insert = 'add';
 		let protos = ['tcp', 'udp'];
 		let chain = 'dstnat';
 		let nft_table = pkg.nft_table;
 		let nft_prefix = pkg.nft_prefix;
 	
-		if (!dest_dns_ipv4 && !dest_dns_ipv6) {
-			process_dns_policy_error = true;
-			push(state.errors, { code: 'errorPolicyProcessNoInterfaceDns', info: "'" + dest_dns + "'" });
-			return 1;
-		}
+		// A rule built from exclusions alone has no positive source to take its
+		// family from, so fall back to the negated entries for the guards below
+		// and let the exclusions themselves decide which families to emit.
+		let raw_src = src_addr || (src_neg ? src_neg.matched : '') || '';
+		let first_value = bare_first_word(raw_src);
+		let src_is_v4 = src_addr ? !V.is_ipv6(first_value) : !!(src_neg && src_neg.n4);
+		let src_is_v6 = src_addr ? !V.is_ipv4(first_value) : !!(src_neg && src_neg.n6);
 	
-		if (!cfg.ipv6_enabled && V.is_ipv6(V.str_first_word(src_addr))) {
+		if (!cfg.ipv6_enabled && V.is_ipv6(first_value)) {
 			process_dns_policy_error = true;
 			push(state.errors, { code: 'errorPolicyProcessNoIpv6', info: name });
 			return 1;
 		}
 	
-		if ((V.is_ipv4(V.str_first_word(src_addr)) && !dest_dns_ipv4) ||
-			(V.is_ipv6(V.str_first_word(src_addr)) && !dest_dns_ipv6)) {
+		if ((V.is_ipv4(first_value) && !dest_dns_ipv4) ||
+			(V.is_ipv6(first_value) && !dest_dns_ipv6)) {
 			process_dns_policy_error = true;
 			push(state.errors, { code: 'errorPolicyProcessMismatchFamily',
-				info: name + ": '" + src_addr + "' '" + dest_dns + "':'" + dest_dns_port + "'" });
+				info: name + ": '" + raw_src + "' '" + dest_dns + "':'" + dest_dns_port + "'" });
 			return 1;
 		}
-	
-		let clean_src = src_addr ? ((substr(src_addr, 0, 1) == '!') ? replace(src_addr, /!/g, '') : src_addr) : '';
-		let first_value = V.str_first_word(clean_src);
 	
 		for (let proto_i in protos) {
 			let param4 = '', param6 = '';
 			let inline_set_ipv4_empty = false, inline_set_ipv6_empty = false;
 	
-			let dest4 = 'dport 53 dnat ip to ' + dest_dns_ipv4 + ':' + dest_dns_port;
-			let dest6 = 'dport 53 dnat ip6 to ' + dest_dns_ipv6 + ':' + dest_dns_port;
+			let dest4 = 'dport 53 dnat ip to ' + dest_dns_ipv4 + (dest_dns_port ? ':' + dest_dns_port : '');
+			// nft requires the IPv6 address to be bracketed when a port follows it.
+			// is_ipv6() only checks for a ':', so dest_dns_ipv6 may already carry
+			// brackets from the config; strip them first to avoid doubling up.
+			let bare_dest_dns_ipv6 = dest_dns_ipv6 ? replace(dest_dns_ipv6, /^\[|\]$/g, '') : dest_dns_ipv6;
+			let dest6 = 'dport 53 dnat ip6 to ' +
+				(dest_dns_port ? '[' + bare_dest_dns_ipv6 + ']:' + dest_dns_port : bare_dest_dns_ipv6);
 	
 			if (src_addr) {
 				let r = nft.classify_addr(src_addr, 'src', null, null, null, false);
@@ -321,6 +370,18 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				param6 = r.param6;
 				inline_set_ipv4_empty = r.empty4;
 				inline_set_ipv6_empty = r.empty6;
+			} else if (src_neg && (src_neg.n4 || src_neg.n6)) {
+				// Exclusions with no positive source: suppress the family that
+				// carries none of them, or its rule would match every packet.
+				inline_set_ipv4_empty = !src_neg.n4;
+				inline_set_ipv6_empty = !src_neg.n6;
+			}
+	
+			// DNS rules already pin their family with 'meta nfproto', so the
+			// exclusions can just be appended to the rule they belong to.
+			if (src_neg) {
+				if (src_neg.n4) param4 += (param4 ? ' ' : '') + src_neg.n4;
+				if (src_neg.n6) param6 += (param6 ? ' ' : '') + src_neg.n6;
 			}
 	
 			let rule_params = cfg._nft_rule_params ? ' ' + cfg._nft_rule_params : '';
@@ -333,12 +394,12 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	
 			let ipv4_error = false, ipv6_error = false;
 			if (pbr_nft_prev_param4 != param4 && first_value &&
-				!V.is_ipv6(first_value) && !inline_set_ipv4_empty && dest_dns_ipv4) {
+				src_is_v4 && !inline_set_ipv4_empty && dest_dns_ipv4) {
 				if (!nft.nft4(param4)) ipv4_error = true;
 				pbr_nft_prev_param4 = param4;
 			}
 			if (pbr_nft_prev_param6 != param6 && param4 != param6 &&
-				first_value && !V.is_ipv4(first_value) && !inline_set_ipv6_empty && dest_dns_ipv6) {
+				first_value && src_is_v6 && !inline_set_ipv6_empty && dest_dns_ipv6) {
 				if (!nft.nft6(param6)) ipv6_error = true;
 				pbr_nft_prev_param6 = param6;
 			}
@@ -358,7 +419,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	
 	// ── Policy Routing ──────────────────────────────────────────────────
 	
-	function policy_routing(name, iface, src_addr, src_port, dest_addr, dest_port, proto, chain, uid) {
+	function policy_routing(name, iface, src_addr, src_port, dest_addr, dest_port, proto, chain, uid, src_neg, dest_neg) {
 		let nft_insert = 'add';
 		let nft_table = pkg.nft_table;
 		let nft_prefix = pkg.nft_prefix;
@@ -367,8 +428,13 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		proto = lc(proto || '');
 		chain = lc(chain || '') || 'prerouting';
 	
+		// A rule built from exclusions alone still has a family; read it off the
+		// negated entries when there is no positive address to read it from.
+		let raw_src = src_addr || (src_neg ? src_neg.matched : '') || '';
+		let raw_dest = dest_addr || (dest_neg ? dest_neg.matched : '') || '';
 		if (!cfg.ipv6_enabled &&
-			(V.is_ipv6(V.str_first_word(src_addr)) || V.is_ipv6(V.str_first_word(dest_addr)))) {
+			(V.is_ipv6(bare_first_word(raw_src)) ||
+			 V.is_ipv6(bare_first_word(raw_dest)))) {
 			process_policy_error = true;
 			push(state.errors, { code: 'errorPolicyProcessNoIpv6', info: name });
 			return 1;
@@ -441,6 +507,11 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				param6 = r.param6;
 				src_inline_set_ipv4_empty = r.empty4;
 				src_inline_set_ipv6_empty = r.empty6;
+			} else if (src_neg && (src_neg.n4 || src_neg.n6)) {
+				// Exclusions with no positive source: suppress the family that
+				// carries none of them, or its rule would match every packet.
+				src_inline_set_ipv4_empty = !src_neg.n4;
+				src_inline_set_ipv6_empty = !src_neg.n6;
 			}
 	
 			if (dest_addr) {
@@ -449,7 +520,31 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				param6 += (param6 ? ' ' : '') + r.param6;
 				dest_inline_set_ipv4_empty = r.empty4;
 				dest_inline_set_ipv6_empty = r.empty6;
+			} else if (dest_neg && (dest_neg.n4 || dest_neg.n6)) {
+				dest_inline_set_ipv4_empty = !dest_neg.n4;
+				dest_inline_set_ipv6_empty = !dest_neg.n6;
 			}
+	
+			// An interface or MAC match (and an absent one) reads the same for
+			// both families, so only one rule is emitted for it. A family-
+			// specific exclusion breaks that: the IPv6 copy would carry no
+			// exclusion and re-admit the very IPv4 packets the IPv4 copy just
+			// filtered out. Pin each copy to its family before appending. An
+			// empty positive match needs no guard: the family that carries no
+			// exclusion is already suppressed above.
+			let family_agnostic = (param4 == param6 && param4 != '');
+			let neg4 = src_neg ? src_neg.n4 : '';
+			let neg6 = src_neg ? src_neg.n6 : '';
+			if (dest_neg) {
+				if (dest_neg.n4) neg4 += (neg4 ? ' ' : '') + dest_neg.n4;
+				if (dest_neg.n6) neg6 += (neg6 ? ' ' : '') + dest_neg.n6;
+			}
+			if (family_agnostic && neg4 != neg6) {
+				param4 = 'meta nfproto ipv4' + (param4 ? ' ' + param4 : '');
+				param6 = 'meta nfproto ipv6' + (param6 ? ' ' + param6 : '');
+			}
+			if (neg4) param4 += (param4 ? ' ' : '') + neg4;
+			if (neg6) param6 += (param6 ? ' ' : '') + neg6;
 	
 			if (src_port) {
 				let negation = '', value = src_port;
@@ -477,17 +572,28 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	
 			if (net.is_tor(iface)) {
 				let ipv4_error = false, ipv6_error = false;
+				// Belt and braces. is_supported_interface() already rejects a
+				// Tor policy on a box with no torrc, so this should be
+				// unreachable -- but an empty port renders as 'redirect to :'
+				// and nft rejects the ENTIRE file for it, taking every other
+				// policy down with it. Never let one out of this function.
+				if (!env.tor_dns_port || !env.tor_traffic_port) {
+					process_policy_error = true;
+					push(state.errors, { code: 'errorPolicyUnknownInterface', info: name });
+					return 1;
+				}
 				chain = 'dstnat';
 				let p4_base = nft_insert + ' rule inet ' + nft_table + ' ' + nft_prefix + '_' + chain +
-					rule_params + ' meta nfproto ipv4 ' + param4;
+					' meta nfproto ipv4 ' + param4;
 				let p6_base = nft_insert + ' rule inet ' + nft_table + ' ' + nft_prefix + '_' + chain +
-					rule_params + ' meta nfproto ipv6 ' + param6;
+					' meta nfproto ipv6 ' + param6;
+				// Counters run in order; count only after every match, including dport.
 				let tor_rules = [
-					'udp dport 53 redirect to :' + env.tor_dns_port + ' comment "Tor-DNS-UDP"',
-					'tcp dport 80 redirect to :' + env.tor_traffic_port + ' comment "Tor-HTTP-TCP"',
-					'udp dport 80 redirect to :' + env.tor_traffic_port + ' comment "Tor-HTTP-UDP"',
-					'tcp dport 443 redirect to :' + env.tor_traffic_port + ' comment "Tor-HTTPS-TCP"',
-					'udp dport 443 redirect to :' + env.tor_traffic_port + ' comment "Tor-HTTPS-UDP"',
+					'udp dport 53' + rule_params + ' redirect to :' + env.tor_dns_port + ' comment "Tor-DNS-UDP"',
+					'tcp dport 80' + rule_params + ' redirect to :' + env.tor_traffic_port + ' comment "Tor-HTTP-TCP"',
+					'udp dport 80' + rule_params + ' redirect to :' + env.tor_traffic_port + ' comment "Tor-HTTP-UDP"',
+					'tcp dport 443' + rule_params + ' redirect to :' + env.tor_traffic_port + ' comment "Tor-HTTPS-TCP"',
+					'udp dport 443' + rule_params + ' redirect to :' + env.tor_traffic_port + ' comment "Tor-HTTPS-UDP"',
 				];
 				for (let dest_rule in tor_rules) {
 					if (!src_inline_set_ipv4_empty && !dest_inline_set_ipv4_empty) {
@@ -540,6 +646,12 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	
 	function dns_policy_process(uid, enabled, name, src_addr, dest_dns, dest_dns_port) {
 		if (enabled != '1') return 0;
+		// The name reaches nft raw -- as the comment on every rule the policy
+		// emits, on the sets it creates, and as the trailing comment on
+		// dnsmasq's nftset lines. Sanitise it here, where it enters, rather
+		// than at each of the dozen interpolations downstream; the errors and
+		// log lines below then quote exactly what ends up in the ruleset.
+		name = V.nft_comment(name);
 	
 		src_addr = replace(src_addr, /[,;{};]/g, ' ');
 		dest_dns = replace(dest_dns, /[,;{}]/g, ' ');
@@ -559,14 +671,21 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			if (!dest_dns_ipv6 && V.is_ipv6(v)) dest_dns_ipv6 = v;
 		}
 	
+		// Record first v4 and first v6 DNS server from the interface; the
+		// family decision is made later by the filter_options loop, which
+		// knows the per-group family by construction. Avoids per-src_addr
+		// is_family_mismatch (which expected one address per call).
 		if (net.is_supported_interface(dest_dns_interface)) {
 			let dns_list = config.uci_ctx('network').get('network', dest_dns_interface, 'dns');
+			// 'option dns' is as common in the wild as 'list dns', and uci hands
+			// it back as one whitespace-separated string. Unsplit it matched
+			// neither is_ipv4 nor is_ipv6 and the servers were dropped.
+			if (type(dns_list) == 'string')
+				dns_list = filter(split(trim(dns_list), /\s+/), d => d != '');
 			if (type(dns_list) == 'array') {
 				for (let d in dns_list) {
-					if (!V.is_family_mismatch(src_addr, d)) {
-						if (V.is_ipv4(d) && !dest_dns_ipv4) dest_dns_ipv4 = d;
-						else if (V.is_ipv6(d) && !dest_dns_ipv6) dest_dns_ipv6 = d;
-					}
+					if (V.is_ipv4(d) && !dest_dns_ipv4) dest_dns_ipv4 = d;
+					else if (V.is_ipv6(d) && !dest_dns_ipv6) dest_dns_ipv6 = d;
 				}
 			}
 		}
@@ -582,17 +701,47 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			push(state.errors, { code: 'errorPolicyNoDns', info: name });
 			output.fail(); return 1;
 		}
-	
-		let filter_list = 'phys_dev phys_dev_negative mac_address mac_address_negative domain domain_negative ipv4 ipv4_negative ipv6 ipv6_negative';
-		for (let fg in split(filter_list, /\s+/)) {
-			let filtered = V.filter_options(fg, src_addr);
-			if (src_addr && filtered) {
-				if (V.str_contains(fg, 'ipv4') && !dest_dns_ipv4) continue;
-				if (V.str_contains(fg, 'ipv6') && !dest_dns_ipv6) continue;
-				dns_policy_routing(name, filtered, dest_dns, uid, dest_dns_port, dest_dns_ipv4, dest_dns_ipv6);
-			}
+		// dest_dns named something, but it resolved to no server for either
+		// family -- typically an interface whose DNS could not be determined.
+		// This has to be caught HERE. The loop below skips the ipv4 and ipv6
+		// groups for the family they lack, so a policy with a plain-address
+		// source matches only those two, emits nothing, and falls through to
+		// output.ok() -- routing nothing while reporting success.
+		// dns_policy_routing() raises the same error, but only the three
+		// family-agnostic groups (phys_dev, mac_address, domain) ever reach it,
+		// so the fault was reported for a MAC source and silent for an address.
+		if (!dest_dns_ipv4 && !dest_dns_ipv6) {
+			// bare value: the message template quotes its argument already
+			push(state.errors, { code: 'errorPolicyProcessNoInterfaceDns', info: dest_dns });
+			output.fail(); return 1;
 		}
 	
+		let filter_list = 'phys_dev mac_address domain ipv4 ipv6';
+		let neg_list = 'phys_dev_negative mac_address_negative domain_negative ipv4_negative ipv6_negative';
+		let src_neg = collect_negations(neg_list, src_addr, 'src', null, null, name, false);
+		let has_positive = false;
+		let processed = src_neg.matched;
+		for (let fg in split(filter_list, /\s+/)) {
+			let filtered = V.filter_options(fg, src_addr);
+			if (!filtered) continue;
+			has_positive = true;
+			processed += (processed ? ' ' : '') + filtered;
+			if (V.str_contains(fg, 'ipv4') && !dest_dns_ipv4) continue;
+			if (V.str_contains(fg, 'ipv6') && !dest_dns_ipv6) continue;
+			dns_policy_routing(name, filtered, dest_dns, uid, dest_dns_port, dest_dns_ipv4, dest_dns_ipv6, src_neg);
+		}
+		// Nothing but exclusions in src_addr: emit the single rule they describe,
+		// 'every source but these'.
+		if (!has_positive && (src_neg.n4 || src_neg.n6))
+			dns_policy_routing(name, '', dest_dns, uid, dest_dns_port, dest_dns_ipv4, dest_dns_ipv6, src_neg);
+	
+		for (let i in split(src_addr, /\s+/)) {
+			if (i && !V.str_contains(processed, i)) {
+				process_dns_policy_error = true;
+				push(state.errors, { code: 'errorPolicyProcessUnknownEntry', info: name + ': ' + i });
+			}
+		}
+
 		if (process_dns_policy_error) output.fail();
 		else output.ok();
 	}
@@ -601,6 +750,12 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	
 	function policy_process(uid, enabled, name, interface_name, src_addr, src_port, dest_addr, dest_port, proto, chain) {
 		if (enabled != '1') return 0;
+		// The name reaches nft raw -- as the comment on every rule the policy
+		// emits, on the sets it creates, and as the trailing comment on
+		// dnsmasq's nftset lines. Sanitise it here, where it enters, rather
+		// than at each of the dozen interpolations downstream; the errors and
+		// log lines below then quote exactly what ends up in the ruleset.
+		name = V.nft_comment(name);
 	
 		src_addr = replace(src_addr, /[,;{};]/g, ' ');
 		src_port = replace(src_port, /[,;{}]/g, ' ');
@@ -620,6 +775,88 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		if (!interface_name) {
 			push(state.errors, { code: 'errorPolicyNoInterface', info: name });
 			output.fail(); return 1;
+		}
+		// A chain pbr does not create cannot hold a rule: nft answers "No such
+		// file or directory" and rejects the whole file, so the service stops.
+		// The README listed 'input' and 'postrouting' for years and neither has
+		// existed since before 1.2.2 -- but a plain typo does the same thing.
+		// 'dstnat' is not in chains_list yet IS created (nft.uc), and a policy
+		// naming it works today, so accept it rather than break such a config.
+		// Tor is exempt: its rules always go to dstnat and 'chain' is ignored, so
+		// a bogus chain on a Tor policy has always been harmless -- it draws
+		// warningTorUnsetChainNft below instead of taking the policy down.
+		if (chain && !net.is_tor(interface_name) &&
+			!V.str_contains_word(pkg.chains_list + ' dstnat', lc(chain))) {
+			push(state.errors, { code: 'errorPolicyUnknownChain',
+				info: "'" + name + "' (" + chain + ")" });
+			output.fail(); return 1;
+		}
+		// 'proto' is a PORT QUALIFIER, not a match of its own: it only ever
+		// reaches a rule as a prefix on sport/dport. Set without a port it is
+		// dropped and the policy routes every protocol; set to a protocol that
+		// has no ports AND given a port it emits e.g. 'icmp dport { 53 }', which
+		// nft refuses -- taking the entire ruleset, and all policy routing, with
+		// it. The LuCI dropdown is built from /etc/protocols, so 41 of the 46
+		// choices it offers are one or the other of those.
+		if (proto) {
+			for (let p in split(proto, /\s+/)) {
+				if (!p) continue;
+				// .info stays a single string: the procd emission below writes it
+				// with json_add_string, so an array would reach the WebUI as
+				// '[ "name", "proto" ]'.
+				let who = "'" + name + "' (" + p + ")";
+				// Why one warns and the other rejects: an ignored proto still
+				// produces a VALID rule -- too broad, but the router keeps
+				// routing, so the user can be told and left alone. A port on a
+				// portless protocol produces a rule nft refuses, and the whole
+				// file goes with it; warning about that would annotate an
+				// outage rather than prevent one, so the policy is dropped and
+				// every other one survives.
+				if (net.proto_has_ports(p)) {
+					if (!src_port && !dest_port)
+						push(state.warnings, { code: 'warningPolicyProtoNoPort', info: who });
+				} else if (src_port || dest_port) {
+					push(state.errors, { code: 'errorPolicyProtoPortNotSupported', info: who });
+					output.fail(); return 1;
+				} else {
+					push(state.warnings, { code: 'warningPolicyProtoPortless', info: who });
+				}
+			}
+		}
+		if (net.is_tor(interface_name)) {
+			// Tor is a dstnat redirect, not a routed interface: the rules below
+			// hardcode ports 53/80/443 and force the dstnat chain, so these
+			// options are silently discarded (src_port additionally produces an
+			// invalid rule). Warn rather than reject -- a dest_addr holding
+			// ordinary resolvable domains is a legitimate Tor policy.
+			//
+			// History: these warnings were live from f532ad3 (2022-12-14) until
+			// d2aba93 (2024-02-16) 'better TOR support in nft', which deleted the
+			// dedicated policy_routing_tor_nft()/_iptables() helpers and folded
+			// Tor into policy_routing(). The call sites went with those helpers
+			// and were never re-added -- confirmed with the maintainer that this
+			// was unintentional rather than a deliberate removal. The catalog
+			// strings were left behind in pkg.uc and status.js, unreachable ever
+			// since. Deliberately not restored verbatim: the old
+			// warningTorUnsetParams also told users to unset src_addr, which that
+			// same refactor turned into the correct way to match a Tor policy, so
+			// its wording is now split per option.
+			//
+			// Deliberately NOT warned about: dest_addr, including '.onion'. A
+			// domain dest_addr is a supported Tor policy and works whenever DNS
+			// for the domain reaches Tor. pbr cannot see whether it does -- that
+			// depends on dnsmasq, which on OpenWrt declares '.onion' local via
+			// /usr/share/dnsmasq/rfc6761.conf -- so any such warning would fire
+			// just as loudly on a correct setup as on a broken one. Documented
+			// instead; see the Tor section of the README.
+			if (src_port)
+				push(state.warnings, { code: 'warningTorUnsetSrcPort', info: name });
+			if (dest_port)
+				push(state.warnings, { code: 'warningTorUnsetDestPort', info: name });
+			if (proto)
+				push(state.warnings, { code: 'warningTorUnsetProto', info: name });
+			if (chain && lc(chain) != 'prerouting')
+				push(state.warnings, { code: 'warningTorUnsetChainNft', info: name });
 		}
 		if (!net.is_supported_interface(interface_name) && !net.is_mwan4_strategy(interface_name)) {
 			push(state.errors, { code: 'errorPolicyUnknownInterface', info: name });
@@ -642,25 +879,54 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		}
 		dest_addr = join(' ', j_parts);
 	
-		let filter_list_src = 'phys_dev phys_dev_negative mac_address mac_address_negative domain domain_negative ipv4 ipv4_negative ipv6 ipv6_negative';
-		let filter_list_dest = 'domain domain_negative ipv4 ipv4_negative ipv6 ipv6_negative';
+		let filter_list_src = 'phys_dev mac_address domain ipv4 ipv6';
+		let filter_list_dest = 'domain ipv4 ipv6';
+		let neg_list_src = 'phys_dev_negative mac_address_negative domain_negative ipv4_negative ipv6_negative';
+		let neg_list_dest = 'domain_negative ipv4_negative ipv6_negative';
 		let processed_src = '', processed_dest = '';
 	
-		if (!src_addr) filter_list_src = 'none';
-		for (let fg_src in split(filter_list_src, /\s+/)) {
-			let fv_src = V.filter_options(fg_src, src_addr);
-			if (!src_addr || (src_addr && fv_src)) {
-				let fl_dest = dest_addr ? filter_list_dest : 'none';
-				for (let fg_dest in split(fl_dest, /\s+/)) {
-					let fv_dest = V.filter_options(fg_dest, dest_addr);
-					if (!dest_addr || (dest_addr && fv_dest)) {
-						if (V.str_contains(fg_src, 'ipv4') && V.str_contains(fg_dest, 'ipv6')) continue;
-						if (V.str_contains(fg_src, 'ipv6') && V.str_contains(fg_dest, 'ipv4')) continue;
-						policy_routing(name, interface_name, fv_src, src_port, fv_dest, dest_port, proto, chain, uid);
-						processed_src += (processed_src ? ' ' : '') + (fv_src || '');
-						processed_dest += (processed_dest ? ' ' : '') + (fv_dest || '');
-					}
-				}
+		// One rule per positive group -- they are the policy's union of sources.
+		let src_groups = [], dest_groups = [];
+		for (let fg in split(filter_list_src, /\s+/)) {
+			let fv = src_addr ? V.filter_options(fg, src_addr) : '';
+			if (!fv) continue;
+			push(src_groups, { fg, fv });
+			processed_src += (processed_src ? ' ' : '') + fv;
+		}
+		for (let fg in split(filter_list_dest, /\s+/)) {
+			let fv = dest_addr ? V.filter_options(fg, dest_addr) : '';
+			if (!fv) continue;
+			push(dest_groups, { fg, fv });
+			processed_dest += (processed_dest ? ' ' : '') + fv;
+		}
+	
+		// The exclusions ride along on each of those rules instead of getting
+		// rules of their own.
+		let src_neg = collect_negations(neg_list_src, src_addr, 'src', interface_name, uid, name, true);
+		let dest_neg = collect_negations(neg_list_dest, dest_addr, 'dst', interface_name, uid, name, true);
+		if (src_neg.matched) processed_src += (processed_src ? ' ' : '') + src_neg.matched;
+		if (dest_neg.matched) processed_dest += (processed_dest ? ' ' : '') + dest_neg.matched;
+	
+		// No positive entries of a given side (none configured, or nothing but
+		// exclusions) still yields one rule for that side, carrying whatever
+		// exclusions it has.
+		if (!length(src_groups)) push(src_groups, { fg: 'none', fv: '' });
+		if (!length(dest_groups)) push(dest_groups, { fg: 'none', fv: '' });
+	
+		// A side that was configured but kept no usable entry must not fall
+		// through to the rule above: with no address on that side it would match
+		// every address, so one typo would send all traffic down this interface.
+		// The loops further down report the entries.
+		let unusable = (src_addr && !processed_src) || (dest_addr && !processed_dest);
+
+		// ucode's for-in yields an array's values, not its indices, so each of
+		// these is the { fg, fv } pushed above.
+		if (!unusable) for (let src_group in src_groups) {
+			for (let dest_group in dest_groups) {
+				if (V.str_contains(src_group.fg, 'ipv4') && V.str_contains(dest_group.fg, 'ipv6')) continue;
+				if (V.str_contains(src_group.fg, 'ipv6') && V.str_contains(dest_group.fg, 'ipv4')) continue;
+				policy_routing(name, interface_name, src_group.fv, src_port, dest_group.fv, dest_port,
+					proto, chain, uid, src_neg, dest_neg);
 			}
 		}
 	
@@ -703,17 +969,11 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		if (net.is_split_uplink() && iface == cfg.uplink_interface6)
 			table_iface = cfg.uplink_interface4;
 
-		let rt_content = readfile(pkg.rt_tables_file) || '';
-		if (index(rt_content, tid + ' ' + pkg.ip_table_prefix + '_' + table_iface) < 0) {
-			let lines = split(rt_content, '\n');
-			let new_lines = [];
-			for (let l in lines) {
-				if (l != '' && index(l, pkg.ip_table_prefix + '_' + table_iface) < 0)
-					push(new_lines, l);
-			}
-			push(new_lines, tid + ' ' + pkg.ip_table_prefix + '_' + table_iface);
-			writefile(pkg.rt_tables_file, join('\n', new_lines) + '\n');
-			sh.run('sync');
+		let name = pkg.ip_table_prefix + '_' + table_iface;
+		if (nft.get_rt_tables_id(table_iface) != tid) {
+			let content = nft.remove_tables(nft.read_tables(), (entry) => entry == name);
+			if (length(content) && substr(content, -1) != '\n') content += '\n';
+			nft.save_tables(content + tid + ' ' + name + '\n');
 		}
 
 		// Always create the nft mark chain so policies can reference it
@@ -734,7 +994,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				pkg.nft_ipv4_flag + ' protocol icmp' + rule_params + ' goto ' + idata.chain_name);
 			if (cfg.ipv6_enabled)
 				nft.nft_add('add rule inet ' + nft_table + ' ' + nft_prefix + '_output ' +
-					pkg.nft_ipv6_flag + ' protocol icmp' + rule_params + ' goto ' + idata.chain_name);
+					pkg.nft_ipv6_flag + ' nexthdr icmpv6' + rule_params + ' goto ' + idata.chain_name);
 		}
 
 		if (dev4) {
@@ -744,13 +1004,13 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			if (gw4 || cfg.strict_enforcement) {
 				if (gw4)
 					ipv4_error = sh.try_cmd(state.errors, pkg.ip_full, '-4', 'route', 'replace', 'default', 'via', gw4, 'dev', dev4, 'table', tid) ? 0 : 1;
-				else if (index(sh.exec(pkg.ip_full + ' address show dev ' + sh.quote(dev4)), 'POINTOPOINT') >= 0)
+				else if (net.is_p2p(dev4))
 					ipv4_error = sh.try_cmd(state.errors, pkg.ip_full, '-4', 'route', 'replace', 'default', 'dev', dev4, 'table', tid) ? 0 : 1;
 				else
 					ipv4_error = sh.try_cmd(state.errors, pkg.ip_full, '-4', 'route', 'replace', 'unreachable', 'default', 'table', tid) ? 0 : 1;
 				if (sh.try_ip(state.errors, '-4', 'rule', 'replace', 'fwmark', mark + '/' + cfg.fw_mask, 'table', tid, 'priority', priority) != true)
 					ipv4_error = 1;
-			} else if (index(sh.exec(pkg.ip_full + ' address show dev ' + sh.quote(dev4)), 'POINTOPOINT') >= 0) {
+			} else if (net.is_p2p(dev4)) {
 				ipv4_error = sh.try_cmd(state.errors, pkg.ip_full, '-4', 'route', 'replace', 'default', 'dev', dev4, 'table', tid) ? 0 : 1;
 				if (sh.try_ip(state.errors, '-4', 'rule', 'replace', 'fwmark', mark + '/' + cfg.fw_mask, 'table', tid, 'priority', priority) != true)
 					ipv4_error = 1;
@@ -771,13 +1031,13 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			if (gw6 || cfg.strict_enforcement) {
 				if (gw6)
 					ipv6_error = sh.try_cmd(state.errors, pkg.ip_full, '-6', 'route', 'replace', 'default', 'via', gw6, 'dev', dev6, 'table', tid, 'metric', cfg.uplink_interface6_metric) ? 0 : 1;
-				else if (index(sh.exec(pkg.ip_full + ' address show dev ' + sh.quote(dev6)), 'POINTOPOINT') >= 0)
+				else if (net.is_p2p(dev6))
 					ipv6_error = sh.try_cmd(state.errors, pkg.ip_full, '-6', 'route', 'replace', 'default', 'dev', dev6, 'table', tid, 'metric', cfg.uplink_interface6_metric) ? 0 : 1;
 				else
 					ipv6_error = sh.try_cmd(state.errors, pkg.ip_full, '-6', 'route', 'replace', 'unreachable', 'default', 'table', tid) ? 0 : 1;
 				if (sh.try_ip(state.errors, '-6', 'rule', 'replace', 'fwmark', mark + '/' + cfg.fw_mask, 'table', tid, 'priority', priority) != true)
 					ipv6_error = 1;
-			} else if (index(sh.exec(pkg.ip_full + ' address show dev ' + sh.quote(dev6)), 'POINTOPOINT') >= 0) {
+			} else if (net.is_p2p(dev6)) {
 				ipv6_error = sh.try_cmd(state.errors, pkg.ip_full, '-6', 'route', 'replace', 'default', 'dev', dev6, 'table', tid, 'metric', cfg.uplink_interface6_metric) ? 0 : 1;
 				if (sh.try_ip(state.errors, '-6', 'rule', 'replace', 'fwmark', mark + '/' + cfg.fw_mask, 'table', tid, 'priority', priority) != true)
 					ipv6_error = 1;
@@ -825,15 +1085,8 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		let table_iface = iface;
 		if (net.is_split_uplink() && iface == cfg.uplink_interface6)
 			table_iface = cfg.uplink_interface4;
-		let rt = readfile(pkg.rt_tables_file) || '';
-		let lines = split(rt, '\n');
-		let new_lines = [];
-		for (let l in lines) {
-			if (l != '' && index(l, pkg.ip_table_prefix + '_' + table_iface) < 0)
-				push(new_lines, l);
-		}
-		writefile(pkg.rt_tables_file, join('\n', new_lines) + '\n');
-		sh.run('sync');
+		let name = pkg.ip_table_prefix + '_' + table_iface;
+		nft.save_tables(nft.remove_tables(nft.read_tables(), (entry) => entry == name));
 		return 0;
 	};
 
@@ -851,13 +1104,13 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			if (gw4 || cfg.strict_enforcement) {
 				if (gw4)
 					ipv4_error = sh.try_cmd(state.errors, pkg.ip_full, '-4', 'route', 'replace', 'default', 'via', gw4, 'dev', dev4, 'table', tid) ? 0 : 1;
-				else if (index(sh.exec(pkg.ip_full + ' address show dev ' + sh.quote(dev4)), 'POINTOPOINT') >= 0)
+				else if (net.is_p2p(dev4))
 					ipv4_error = sh.try_cmd(state.errors, pkg.ip_full, '-4', 'route', 'replace', 'default', 'dev', dev4, 'table', tid) ? 0 : 1;
 				else
 					ipv4_error = sh.try_cmd(state.errors, pkg.ip_full, '-4', 'route', 'replace', 'unreachable', 'default', 'table', tid) ? 0 : 1;
 				if (sh.try_ip(state.errors, '-4', 'rule', 'replace', 'fwmark', mark + '/' + cfg.fw_mask, 'table', tid, 'priority', priority) != true)
 					ipv4_error = 1;
-			} else if (index(sh.exec(pkg.ip_full + ' address show dev ' + sh.quote(dev4)), 'POINTOPOINT') >= 0) {
+			} else if (net.is_p2p(dev4)) {
 				ipv4_error = sh.try_cmd(state.errors, pkg.ip_full, '-4', 'route', 'replace', 'default', 'dev', dev4, 'table', tid) ? 0 : 1;
 				if (sh.try_ip(state.errors, '-4', 'rule', 'replace', 'fwmark', mark + '/' + cfg.fw_mask, 'table', tid, 'priority', priority) != true)
 					ipv4_error = 1;
@@ -877,13 +1130,13 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			if (gw6 || cfg.strict_enforcement) {
 				if (gw6)
 					ipv6_error = sh.try_cmd(state.errors, pkg.ip_full, '-6', 'route', 'replace', 'default', 'via', gw6, 'dev', dev6, 'table', tid, 'metric', cfg.uplink_interface6_metric) ? 0 : 1;
-				else if (index(sh.exec(pkg.ip_full + ' address show dev ' + sh.quote(dev6)), 'POINTOPOINT') >= 0)
+				else if (net.is_p2p(dev6))
 					ipv6_error = sh.try_cmd(state.errors, pkg.ip_full, '-6', 'route', 'replace', 'default', 'dev', dev6, 'table', tid, 'metric', cfg.uplink_interface6_metric) ? 0 : 1;
 				else
 					ipv6_error = sh.try_cmd(state.errors, pkg.ip_full, '-6', 'route', 'replace', 'unreachable', 'default', 'table', tid) ? 0 : 1;
 				if (sh.try_ip(state.errors, '-6', 'rule', 'replace', 'fwmark', mark + '/' + cfg.fw_mask, 'table', tid, 'priority', priority) != true)
 					ipv6_error = 1;
-			} else if (index(sh.exec(pkg.ip_full + ' address show dev ' + sh.quote(dev6)), 'POINTOPOINT') >= 0) {
+			} else if (net.is_p2p(dev6)) {
 				ipv6_error = sh.try_cmd(state.errors, pkg.ip_full, '-6', 'route', 'replace', 'default', 'dev', dev6, 'table', tid, 'metric', cfg.uplink_interface6_metric) ? 0 : 1;
 				if (sh.try_ip(state.errors, '-6', 'rule', 'replace', 'fwmark', mark + '/' + cfg.fw_mask, 'table', tid, 'priority', priority) != true)
 					ipv6_error = 1;
@@ -902,6 +1155,21 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	
 	// ── Enumerate Interfaces ────────────────────────────────────────────
 	
+	// The mark chain's name is derived from the mark, so the two must be kept in
+	// step: an interface whose mark is reassigned after the name was built ends up
+	// naming another interface's chain, or one nobody creates. Deriving both from
+	// here makes that structural rather than something each branch remembers.
+	//
+	// 'mark' is a '0x%06x' string. Every caller is already guaranteed one: it is
+	// either iface_mark, built by sprintf() below, or a netifd/mwan4 mark reached
+	// only through a branch that has tested it for truth. No coercion or fallback
+	// here on purpose -- a sentinel name would be created by nobody and routed to
+	// by nothing, turning a loud failure into the silent misroute this exists to
+	// prevent.
+	function mark_chain_name(mark) {
+		return pkg.nft_prefix + '_mark_' + mark;
+	}
+
 	function interface_enumerate() {
 		config.uci_ctx('network', true);
 	
@@ -920,14 +1188,14 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				push(state.errors, { code: 'errorInterfaceMarkOverflow', info: iface });
 				return;
 			}
-	
-			let dev4;
-			if (net.is_ovpn(iface)) {
-				dev4 = net.uci_get_device(iface);
-			} else {
-				dev4 = net.network_get_device(iface);
-				if (!dev4) dev4 = net.network_get_physdev(iface);
+			if (+_iface_priority <= 0) {
+				push(state.errors, { code: 'errorInterfacePriorityExhausted', info: iface });
+				return;
 			}
+	
+			let dev4 = net.network_get_device(iface);
+			if (!dev4) dev4 = net.network_get_physdev(iface);
+			if (!dev4) dev4 = net.uci_get_device(iface);
 			let dev6 = null;
 			if (net.is_uplink4(iface) && cfg.uplink_interface6) {
 				dev6 = net.network_get_device(cfg.uplink_interface6);
@@ -936,13 +1204,13 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			if (!dev6) dev6 = dev4;
 	
 			let _mark = iface_mark;
-			let _chain_name = pkg.nft_prefix + '_mark_' + _mark;
+			let _chain_name = mark_chain_name(_mark);
 			let _priority = _iface_priority;
 			let split_uplink_second = false;
 	
 			if (net.is_netifd_interface(iface) && env.netifd_mark[iface]) {
 				_mark = env.netifd_mark[iface];
-				_chain_name = pkg.nft_prefix + '_mark_' + _mark;
+				_chain_name = mark_chain_name(_mark);
 			} else if (net.is_mwan4_interface(iface) && env.mwan4_mark[iface]) {
 				_mark = env.mwan4_mark[iface];
 				_chain_name = env.mwan4_interface_chain[iface];
@@ -950,6 +1218,15 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				if (net.is_uplink4(iface) || net.is_uplink6(iface)) {
 					if (_uplink_mark && _uplink_priority) {
 						_mark = _uplink_mark;
+						// The chain name is derived from the mark above, so it
+						// has to follow the mark here as it does in the netifd
+						// and mwan4 branches. Left stale, the second uplink
+						// names the chain of whichever interface really owns
+						// the mark it no longer uses -- silently routing its
+						// traffic out that interface -- or, when no interface
+						// owns it, names a chain nobody creates, which fails
+						// the ruleset check and installs nothing at all.
+						_chain_name = mark_chain_name(_mark);
 						_priority = _uplink_priority;
 						split_uplink_second = true;
 					} else {
@@ -1033,6 +1310,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 
 	interface_process.create_global_rules = function() {
 		let prio = '' + iface_priority;
+		let priority_exhausted = false;
 		config.uci_ctx('network').foreach('network', 'interface', function(s_iface) {
 			let name = s_iface['.name'];
 			if (net.is_wg_server(name) && !net.is_ignored_interface(name)) {
@@ -1040,11 +1318,18 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				let listen_port = config.uci_ctx('network').get('network', name, 'listen_port');
 				if (disabled != '1' && listen_port) {
 					if (cfg.uplink_interface4) {
+						if (+prio <= 0) {
+							if (!priority_exhausted) {
+								push(state.errors, { code: 'errorInterfacePriorityExhausted', info: name });
+								priority_exhausted = true;
+							}
+							return;
+						}
 						let tbl = pkg.ip_table_prefix + '_' + cfg.uplink_interface4;
-						system(pkg.ip_full + ' -4 rule del sport ' + listen_port + ' table ' + tbl + ' priority ' + prio + ' 2>/dev/null');
+						system(pkg.ip_full + ' -4 rule del sport ' + sh.quote(listen_port) + ' table ' + sh.quote(tbl) + ' priority ' + sh.quote(prio) + ' 2>/dev/null');
 						sh.ip('-4', 'rule', 'add', 'sport', listen_port, 'table', tbl, 'priority', prio);
 						if (cfg.ipv6_enabled) {
-							system(pkg.ip_full + ' -6 rule del sport ' + listen_port + ' table ' + tbl + ' priority ' + prio + ' 2>/dev/null');
+							system(pkg.ip_full + ' -6 rule del sport ' + sh.quote(listen_port) + ' table ' + sh.quote(tbl) + ' priority ' + sh.quote(prio) + ' 2>/dev/null');
 							sh.ip('-6', 'rule', 'add', 'sport', listen_port, 'table', tbl, 'priority', prio);
 						}
 						prio = '' + (+prio - 1);
@@ -1052,13 +1337,24 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				}
 			}
 		});
-		system(pkg.ip_full + ' -4 rule del priority ' + prio + ' 2>/dev/null');
-		system(pkg.ip_full + ' -4 rule del lookup main suppress_prefixlength ' + cfg.prefixlength + ' 2>/dev/null');
+		// prio may have been left at <= 0 by the exhaustion guard above: never
+		// issue an 'ip rule' at priority 0, it collides with the kernel's own
+		// 'from all lookup local' rule (see 12b993766718). Bail out the same
+		// way the tail of this function does: iface_priority stays a string,
+		// and the returned 0 is unused, the sole caller ignores it.
+		if (+prio <= 0) {
+			if (!priority_exhausted)
+				push(state.errors, { code: 'errorInterfacePriorityExhausted', info: pkg.name });
+			iface_priority = prio;
+			return 0;
+		}
+		system(pkg.ip_full + ' -4 rule del priority ' + sh.quote(prio) + ' 2>/dev/null');
+		system(pkg.ip_full + ' -4 rule del lookup main suppress_prefixlength ' + sh.quote(cfg.prefixlength) + ' 2>/dev/null');
 		sh.try_cmd(state.errors, pkg.ip_full, '-4', 'rule', 'add', 'lookup', 'main', 'suppress_prefixlength',
 			'' + cfg.prefixlength, 'pref', prio);
 		if (cfg.ipv6_enabled) {
-			system(pkg.ip_full + ' -6 rule del priority ' + prio + ' 2>/dev/null');
-			system(pkg.ip_full + ' -6 rule del lookup main suppress_prefixlength ' + cfg.prefixlength + ' 2>/dev/null');
+			system(pkg.ip_full + ' -6 rule del priority ' + sh.quote(prio) + ' 2>/dev/null');
+			system(pkg.ip_full + ' -6 rule del lookup main suppress_prefixlength ' + sh.quote(cfg.prefixlength) + ' 2>/dev/null');
 			sh.try_cmd(state.errors, pkg.ip_full, '-6', 'rule', 'add', 'lookup', 'main', 'suppress_prefixlength',
 				'' + cfg.prefixlength, 'pref', prio);
 		}
@@ -1084,6 +1380,15 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		return 0;
 	};
 
+	// Build the "GW4[/GW6]" display suffix. IPv4 falls back to 0.0.0.0,
+	// IPv6 to ::0 ; the IPv6 segment is omitted when IPv6 is disabled
+	function disp_gw_suffix(dg4, dg6) {
+		let s = dg4 || '0.0.0.0';
+		if (cfg.ipv6_enabled)
+			s += '/' + (dg6 || '::0');
+		return s;
+	}
+
 	interface_process.create = function(iface) {
 		let existing = get_interface(iface);
 		if (!existing) return 0;
@@ -1093,28 +1398,33 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		let dev6 = existing.device_ipv6;
 
 		let _tid = interface_resolve_tid(iface);
-		let gw4 = net.get_gateway4(iface, dev4, state.errors);
-		let gw6 = net.get_gateway6(iface, dev6, state.errors);
+		let gw4 = net.get_gateway4(iface, dev4, state.warnings);
+		let gw6 = net.get_gateway6(iface, dev6, state.warnings);
+		// Fall back to the interface's own address for display when there is
+		// no gateway (e.g. point-to-point links). Computed before split-uplink
+		// clearing so the display reflects the interface's real addresses.
+		let ipa4 = net.get_ipaddr4(iface, dev4);
+		let ipa6 = net.get_ipaddr6(iface, dev6);
+		let dg4 = gw4 || ipa4 || '';
+		let dg6 = gw6 || ipa6 || '';
 		if (net.is_split_uplink()) {
 			if (net.is_uplink4(iface)) { gw6 = ''; dev6 = ''; }
 			else if (net.is_uplink6(iface)) { gw4 = ''; dev4 = ''; }
 		}
-		let dg4 = gw4 || '0.0.0.0';
-		let dg6 = gw6 || '::/0';
 		let disp_dev = (iface != dev4) ? dev4 : '';
 		let disp_status = '';
 		if (net.is_default_dev(dev4))
 			disp_status = (cfg.verbosity == '1') ? sym.ok[0] : sym.ok[1];
 		if (net.is_netifd_interface_default(iface))
 			disp_status = (cfg.verbosity == '1') ? sym.okb[0] : sym.okb[1];
-		let display_text = iface + '/' + (disp_dev ? disp_dev + '/' : '') + dg4 + (cfg.ipv6_enabled ? '/' + dg6 : '');
+		let display_text = iface + '/' + (disp_dev ? disp_dev + '/' : '') + disp_gw_suffix(dg4, dg6);
 		output.verbose.write("Setting up routing for '" + display_text + "' ");
 		if (interface_routing.create(_tid, _mark, iface, gw4, dev4, gw6, dev6, _priority) == 0) {
 			set_interface(iface, {
 				tid: _tid, mark: _mark, priority: _priority,
 				chain_name: existing.chain_name,
 				device_ipv4: dev4 || '', device_ipv6: dev6 || '',
-				gateway_ipv4: gw4 || '', gateway_ipv6: gw6 || '',
+				gateway_ipv4: dg4, gateway_ipv6: dg6,
 				is_default: disp_status ? true : false,
 				status_symbol: disp_status, action: 'create',
 			});
@@ -1179,8 +1489,12 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		let dev4 = existing.device_ipv4;
 		let dev6 = existing.device_ipv6;
 		let _tid = interface_resolve_tid(iface);
-		let gw4 = net.get_gateway4(iface, dev4, state.errors);
-		let gw6 = net.get_gateway6(iface, dev6, state.errors);
+		let gw4 = net.get_gateway4(iface, dev4, state.warnings);
+		let gw6 = net.get_gateway6(iface, dev6, state.warnings);
+		let ipa4 = net.get_ipaddr4(iface, dev4);
+		let ipa6 = net.get_ipaddr6(iface, dev6);
+		let dg4 = gw4 || ipa4 || '';
+		let dg6 = gw6 || ipa6 || '';
 		if (net.is_split_uplink()) {
 			if (net.is_uplink4(iface)) { gw6 = ''; dev6 = ''; }
 			else if (net.is_uplink6(iface)) { gw4 = ''; dev4 = ''; }
@@ -1195,7 +1509,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			tid: _tid, mark: _mark, priority: _priority,
 			chain_name: existing.chain_name,
 			device_ipv4: dev4 || '', device_ipv6: dev6 || '',
-			gateway_ipv4: gw4 || '', gateway_ipv6: gw6 || '',
+			gateway_ipv4: dg4, gateway_ipv6: dg6,
 			is_default: disp_status ? true : false,
 			status_symbol: disp_status, action: 'reload',
 		});
@@ -1210,8 +1524,12 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		let dev4 = existing.device_ipv4;
 		let dev6 = existing.device_ipv6;
 		let _tid = interface_resolve_tid(iface);
-		let gw4 = net.get_gateway4(iface, dev4, state.errors);
-		let gw6 = net.get_gateway6(iface, dev6, state.errors);
+		let gw4 = net.get_gateway4(iface, dev4, state.warnings);
+		let gw6 = net.get_gateway6(iface, dev6, state.warnings);
+		let ipa4 = net.get_ipaddr4(iface, dev4);
+		let ipa6 = net.get_ipaddr6(iface, dev6);
+		let dg4 = gw4 || ipa4 || '';
+		let dg6 = gw6 || ipa6 || '';
 		if (net.is_split_uplink()) {
 			if (net.is_uplink4(iface)) { gw6 = ''; dev6 = ''; }
 			else if (net.is_uplink6(iface)) { gw4 = ''; dev4 = ''; }
@@ -1223,14 +1541,14 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		if (net.is_netifd_interface_default(iface))
 			disp_status = (cfg.verbosity == '1') ? sym.okb[0] : sym.okb[1];
 		if (iface == reloaded_iface) {
-			let ri_text = iface + '/' + (disp_dev ? disp_dev + '/' : '') + (gw4 || '0.0.0.0') + (cfg.ipv6_enabled ? '/' + (gw6 || '::/0') : '');
+			let ri_text = iface + '/' + (disp_dev ? disp_dev + '/' : '') + disp_gw_suffix(dg4, dg6);
 			output.verbose.write("Reloading routing for '" + ri_text + "' ");
 			if (interface_routing.reload(_tid, _mark, iface, gw4, dev4, gw6, dev6, _priority) == 0) {
 				set_interface(iface, {
 					tid: _tid, mark: _mark, priority: _priority,
 					chain_name: existing.chain_name,
 					device_ipv4: dev4 || '', device_ipv6: dev6 || '',
-					gateway_ipv4: gw4 || '', gateway_ipv6: gw6 || '',
+					gateway_ipv4: dg4, gateway_ipv6: dg6,
 					is_default: disp_status ? true : false,
 					status_symbol: disp_status, action: 'reload_interface',
 				});
@@ -1245,7 +1563,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				tid: _tid, mark: _mark, priority: _priority,
 				chain_name: existing.chain_name,
 				device_ipv4: dev4 || '', device_ipv6: dev6 || '',
-				gateway_ipv4: gw4 || '', gateway_ipv6: gw6 || '',
+				gateway_ipv4: dg4, gateway_ipv6: dg6,
 				is_default: disp_status ? true : false,
 				status_symbol: disp_status, action: 'skip_interface',
 			});
@@ -1283,6 +1601,8 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			unlink(nft_capture);
 			writefile(wrapper_path,
 				'nft() { printf "%s\\n" "$*" >> ' + sh.quote(nft_capture) + '; }\n' +
+				'nft4() { nft "$@"; }\n' +
+				'nft6() { ' + (cfg.ipv6_enabled ? 'nft "$@"' : 'return 0') + '; }\n' +
 				'. ' + sh.quote(path) + '\n');
 			let rc = sh.run('. ' + sh.quote(wrapper_path));
 			let captured = readfile(nft_capture) || '';
@@ -1582,7 +1902,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 								pkg.nft_ipv4_flag + ' protocol icmp' + rule_params + ' goto ' + nft_prefix + '_mark_' + _mark);
 						if (!net.is_split_uplink() || !net.is_uplink4(iface))
 							nft.nft_add('add rule inet ' + nft_table + ' ' + nft_prefix + '_output ' +
-								pkg.nft_ipv6_flag + ' protocol icmp' + rule_params + ' goto ' + nft_prefix + '_mark_' + _mark);
+								pkg.nft_ipv6_flag + ' nexthdr icmpv6' + rule_params + ' goto ' + nft_prefix + '_mark_' + _mark);
 					}
 					output.okb();
 				} else if (action == 'remove' || action == 'uninstall') {
@@ -1652,6 +1972,38 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	
 	// ── start_service ───────────────────────────────────────────────────
 	
+	// Bypass an on_interface_reload caused by a DHCPv6 renew when the IPv6
+	// uplink gateway has not actually changed. Compares the freshly discovered
+	// gateway for the reloaded interface against the value pbr last published in
+	// its procd service data. Called from the init script BEFORE stop_forward,
+	// so an unchanged renew causes no forwarding churn or interface reprocessing.
+	function should_skip_reload(iface) {
+		if (!iface) return false;
+		reset();
+		load_config();
+		if (!net.is_uplink6(iface)) return false;
+		let dev6 = net.network_get_device(iface) || net.network_get_physdev(iface) || '';
+		config.network_flush_cache();
+		let cur = net.get_gateway6(iface, dev6) || '';
+		if (cur == '') return false;
+		let svc = config.ubus_call('service', 'list', { name: pkg.name });
+		let gateways = svc?.[pkg.name]?.data?.gateways;
+		let prev = null;
+		if (type(gateways) == 'array') {
+			for (let g in gateways)
+				if (g.name == iface) { prev = g.gateway_ipv6; break; }
+		}
+		if (cur == prev) {
+			// Match the shell: refresh the resolver hash before returning. The
+			// value is process-local, so this is effectively a no-op here, kept
+			// for parity with the reference implementation.
+			nft.resolver.store_hash();
+			output.verbose.write("Skipping reload for '" + iface + "' - IPv6 gateway unchanged (" + cur + ")\\n");
+			return true;
+		}
+		return false;
+	}
+
 	function start_service(args) {
 		let readfile = _fs.readfile;
 		let stat = _fs.stat;
@@ -1663,23 +2015,51 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 
 		reset();
 		if (!load(param)) {
+			// A failed environment check: hand its errors to procd, so that
+			// service_started(), status and the WebUI can say what is wrong
+			// (null left them in state.errors only), and keep the boot-mode
+			// retry the wrapper sets up for a null result.
+			if (_env_check_failed)
+				return {
+					packageCompat: +pkg.compat,
+					version: pkg.version,
+					retryOnBoot: true,
+					errors: state.errors,
+					warnings: state.warnings,
+				};
 			return null;
 		}
-		output.info.write('Detecting uplink (' + param + ') ');
-		output.verbose.write('Detecting uplink (' + param + ') ');
-		if (!net.is_wan_up(param, state.errors)) {
-			output.failn();
-			output.warning(get_text('warningUplinkDown', cfg));
-			_deferred_to_boot = true;
-			return null;
-		}
-	
+		// Enumerate interfaces BEFORE is_wan_up — interface_enumerate /
+		// strategy_enumerate consult UCI/env and don't require WAN to be
+		// up. Building ifaces_triggers here means we can still register
+		// per-interface procd triggers even on a degraded start (uplink
+		// not ready). Otherwise procd's set/add call would emit only the
+		// boot-retry trigger, which procd treats as a full replacement
+		// — silently wiping the interface triggers and breaking
+		// WAN-flap recovery (see issue #113).
 		let start_time, end_time;
 		start_time = time();
 		interface_enumerate();
 		strategy_enumerate();
 		end_time = time();
 		output.logger_debug(cfg.debug_performance, '[PERF-DEBUG] Enumerating interfaces took ' + (end_time - start_time) + 's');
+
+		output.info.write('Detecting uplink (' + param + ') ');
+		output.verbose.write('Detecting uplink (' + param + ') ');
+		if (!net.is_wan_up(param, state.errors)) {
+			output.failn();
+			output.warning(get_text('warningUplinkDown', cfg));
+			_deferred_to_boot = true;
+			// Return a partial result so the wrapper can still emit
+			// _pbr_ifaces_triggers and skip the per-instance data block,
+			// preserving procd's existing data instead of wiping it.
+			return {
+				ifacesTriggers: ifaces_triggers,
+				deferredToBoot: true,
+				errors: state.errors,
+				warnings: state.warnings,
+			};
+		}
 	
 		switch (param) {
 		case 'on_interface_reload':
@@ -1704,9 +2084,6 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		let ubus_errors = config.ubus_call('service', 'list', { name: pkg.name });
 		let svc_data = ubus_errors?.[pkg.name]?.data;
 		if (svc_data?.errors && length(svc_data.errors) > 0) {
-			service_start_trigger = 'on_start';
-			reloaded_iface = null;
-		} else if (svc_data?.warnings && length(svc_data.warnings) > 0) {
 			service_start_trigger = 'on_start';
 			reloaded_iface = null;
 		} else if (!nft.is_service_running_nft()) {
@@ -1734,7 +2111,20 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		default:
 			nft.resolver.store_hash();
 			nft.resolver.configure();
-			nft.cleanup('main_table', 'rt_tables', 'main_chains', 'sets');
+			// Only the ip-rule/rt_tables state needs tearing down here. The nft
+			// chains and sets must NOT be removed live: everything rebuilt below
+			// is appended to nft_lines and does not reach the kernel until the
+			// 'fw4 -q reload' at the end of nft_file.apply('main'), so deleting
+			// them now leaves a window -- seconds wide on a multi-interface
+			// router -- in which the sets named by dnsmasq's nftset= directives
+			// do not exist. dnsmasq keeps answering across it and logs
+			// 'nftset ... Error: No such file or directory' for every reply that
+			// lands in the gap, and those addresses are never added to the set.
+			// fw4 reload rebuilds the whole inet table atomically from
+			// 30-pbr.nft, so the old chains and sets are replaced regardless --
+			// which is why stop() below likewise cleans only these two.
+			nft.begin_tables();
+			nft.cleanup('main_table', 'rt_tables');
 			nft.nft_file.init('main', iface_registry);
 			output.okn();
 	
@@ -1743,8 +2133,9 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			config.uci_ctx('network').foreach('network', 'interface', function(s) {
 				interface_process.create(s['.name']);
 			});
+			nft.finish_tables();
 			interface_process.tor('destroy');
-			if (net.is_tor_running()) interface_process.tor('create');
+			if (net.is_tor_configured()) interface_process.tor('create');
 			interface_process.create_global_rules();
 			sh.run(pkg.ip_full + ' route flush cache');
 			end_time = time();
@@ -1802,11 +2193,20 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			}
 	
 			start_time = time();
-			nft.nft_file.apply('main');
+			let nft_applied = nft.nft_file.apply('main');
 			end_time = time();
 			output.logger_debug(cfg.debug_performance, '[PERF-DEBUG] Installing nft rules took ' + (end_time - start_time) + 's');
 
+			// Reap sets orphaned by policies that are gone. Only meaningful once
+			// the new ruleset is live, and skipped when it failed to install,
+			// since the sets still in use are then the previous file's.
+			if (nft_applied) nft.cleanup('orphan_sets');
+			// Before the restart below, so addresses re-resolved after it are
+			// not wiped by a flush that follows.
+			if (nft_applied) nft.resolver.flush_changed();
+
 			if (nft.resolver.compare_hash()) nft.resolver.restart();
+			else nft.resolver.flush_cache();
 			break;
 		}
 	
@@ -1823,10 +2223,8 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 				let iface = iface_registry[name];
 				if (!iface || iface.action == 'mwan4_strategy') continue;
 				let disp_dev = (name != iface.device_ipv4) ? iface.device_ipv4 : '';
-				let gw4 = iface.gateway_ipv4 || '0.0.0.0';
-				let gw6 = iface.gateway_ipv6 || '::/0';
-				let text = _interface_label(name, iface) + '/' + (disp_dev ? disp_dev + '/' : '') + gw4;
-				if (cfg.ipv6_enabled) text += '/' + gw6;
+				let text = _interface_label(name, iface) + '/' + (disp_dev ? disp_dev + '/' : '') +
+					disp_gw_suffix(iface.gateway_ipv4, iface.gateway_ipv6);
 				if (iface.status_symbol) text += ' ' + iface.status_symbol;
 				push(lines, text);
 			}
@@ -1909,12 +2307,14 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	
 	// ── service_started ─────────────────────────────────────────────────
 	
-	function service_started(param) {
+	function service_started(param, deferred_to_boot) {
 		if (param == 'on_boot') return;
 		// Uplink was down at start time; we've already emitted the warning
 		// and are waiting for the procd boot trigger to retry. This is a
 		// designed deferral, not a startup failure.
-		if (_deferred_to_boot) return;
+		if (deferred_to_boot == '1' || _deferred_to_boot) {
+			return;
+		}
 
 		load_platform();
 
@@ -1926,13 +2326,23 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			if (length(keys(env.netifd_mark)) > 0) mode = 'netifd-compatibility mode';
 			else if (length(keys(env.mwan4_mark)) > 0) mode = 'mwan4-compatibility mode';
 			else mode = 'dynamic routing tables mode';
-			output.print(pkg.service_name + ' started in ' + mode + '.\\n');
+			let completion = param == 'on_interface_reload'
+				? ' interface event handled in '
+				: ' started in ';
+			output.print(pkg.service_name + completion + mode + '.\\n');
 			let gw_summary = svc_data?.status?.gateways;
 			if (gw_summary)
 				output.verbose.write(pkg.service_name + ' is monitoring interfaces:\\n' + gw_summary + '\\n');
 		} else {
 			output.print(pkg.service_name + ' FAILED TO START!!!\\n');
-			output.print('Check the output of nft -c -f ' + pkg.nft_temp_file + '\\n');
+			// The errors below say why. The nft hint is for when none do, or
+			// when nft rejected the generated file: its own message is not
+			// shown, and that command prints it.
+			let codes = map(svc_data?.errors || [], (e) => e?.code);
+			if (!length(codes) ||
+			    index(codes, 'errorNftMainFileInstall') >= 0 ||
+			    index(codes, 'errorNftNetifdFileInstall') >= 0)
+				output.print('Check the output of nft -c -f ' + pkg.nft_temp_file + '\\n');
 		}
 	
 		let warnings = svc_data?.warnings || [];
@@ -1953,11 +2363,31 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 	}
 	
 	// ── emit_procd_shell ────────────────────────────────────────────────
-	
+
+	// Package the procd data into two top-level shell variable assignments
+	// consumed by init.d/pbr:
+	//   _pbr_ifaces_triggers — space-separated list of netifd ifaces that
+	//                          need per-interface procd triggers
+	//   _pbr_svc_data        — multi-line string of json_add_* commands
+	//                          that populate procd's service_data block
 	function emit_procd_shell(data) {
 		if (!data) return '';
+		// Always emit the iface list and the deferred-to-boot flag.
+		// service_triggers() in the init script reads both so per-iface
+		// procd triggers can be registered on every start, including the
+		// degraded path where ucode bailed because the uplink wasn't ready.
+		let preamble = '_pbr_ifaces_triggers=' + sh.quote(data.ifacesTriggers || '') + '\n' +
+		               '_pbr_deferred_to_boot=' + sh.quote(data.deferredToBoot ? '1' : '') + '\n' +
+		               '_pbr_retry_on_boot=' + sh.quote(data.retryOnBoot ? '1' : '') + '\n';
+
+		// Degraded start: skip the per-instance data block entirely
+		// (empty _pbr_svc_data — wrapper will unset its service_data hook,
+		// so procd's existing data isn't replaced by an empty object).
+		if (data.deferredToBoot)
+			return preamble + '_pbr_svc_data=\n';
+
 		let lines = [];
-	
+
 		push(lines, 'json_add_int packageCompat ' + sh.quote('' + (data.packageCompat || 0)));
 		push(lines, 'json_add_string version ' + sh.quote(data.version || ''));
 	
@@ -2014,13 +2444,11 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			push(lines, 'json_close_object');
 		}
 		push(lines, 'json_close_array');
-	
-		if (data.ifacesTriggers)
-			push(lines, '_pbr_ifaces_triggers=' + sh.quote(data.ifacesTriggers));
-	
-		return join('\n', lines) + '\n';
+
+		let body = join('\n', lines);
+		return preamble + '_pbr_svc_data=' + sh.quote(body) + '\n';
 	}
-	
+
 	// ── Status Service ──────────────────────────────────────────────────
 	
 	function status_service(params) {
@@ -2112,7 +2540,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		printf('===== %s chains - policies =====\n', pkg.name);
 		for (let ch in split(pkg.chains_list + ' dstnat', /\s+/)) {
 			_exec_print('nft -a list table inet ' + pkg.nft_table +
-				" | sed -n '/chain " + pkg.nft_prefix + '_' + ch + " {/,/\\t}/p'");
+				' | sed -n ' + sh.quote('/chain ' + pkg.nft_prefix + '_' + ch + ' {/,/\\t}/p'));
 		}
 
 		printf('===== %s chains - marking =====\n', pkg.name);
@@ -2120,7 +2548,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		for (let mc in split(mark_chains, /\s+/)) {
 			if (!mc) continue;
 			_exec_print('nft -a list table inet ' + pkg.nft_table +
-				" | sed -n '/chain " + mc + " {/,/\\t}/p'");
+				' | sed -n ' + sh.quote('/chain ' + mc + ' {/,/\\t}/p'));
 		}
 
 		printf('===== %s nft sets =====\n', pkg.name);
@@ -2128,7 +2556,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		for (let ns in split(sets, /\s+/)) {
 			if (!ns) continue;
 			_exec_print('nft -a list table inet ' + pkg.nft_table +
-				" | sed -n '/set " + ns + " {/,/\\t}/p'");
+				' | sed -n ' + sh.quote('/set ' + ns + ' {/,/\\t}/p'));
 		}
 
 		if (stat(pkg.dnsmasq_file)?.size > 0) {
@@ -2190,18 +2618,22 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 			for (let line in split('' + content, '\n')) {
 				let m = match(line, /^(\s*(option|list)\s+)(endpoint_host|key|password|preshared_key|private_key|psk|public_key|token|username)(\s+)(.*)/);
 				if (m) {
-					let masked = replace(m[5], /[^ \t.\x27]/g, '*');
+					let masked = replace(m[5], /[^ \t\x27"]+/g, 'REDACTED');
 					printf('%s%s%s%s\n', m[1], m[3], m[4], masked);
 				} else {
 					let masked_line = line;
 					if (!match(line, /^\s*(option|list)\s+allowed_ips\s+/)) {
+						// MAC addresses (exactly six colon-separated octets)
+						masked_line = replace(masked_line, /\b([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b/g, '__:RE:DA:CT:ED:__');
+						// IPv6 addresses (full and :: compressed forms)
+						masked_line = replace(masked_line, /(([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){1,7}:|([0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){1,5}(:[0-9A-Fa-f]{1,4}){1,2}|([0-9A-Fa-f]{1,4}:){1,4}(:[0-9A-Fa-f]{1,4}){1,3}|([0-9A-Fa-f]{1,4}:){1,3}(:[0-9A-Fa-f]{1,4}){1,4}|([0-9A-Fa-f]{1,4}:){1,2}(:[0-9A-Fa-f]{1,4}){1,5}|[0-9A-Fa-f]{1,4}:(:[0-9A-Fa-f]{1,4}){1,6}|:((:[0-9A-Fa-f]{1,4}){1,7}|:))/g, 'RE:DA::CT:ED');
+						// Public IPv4 addresses (private ranges left intact)
 						masked_line = replace(masked_line, /([0-9]{1,3}\.){3}[0-9]{1,3}/g, function(ip) {
 							if (match(ip, /^(10\.|127\.|192\.168\.)/) ||
 							    match(ip, /^172\.(1[6-9]|2[0-9]|3[01])\./))
 								return ip;
-							return replace(ip, /[0-9]/g, '*');
+							return 'RE.DA.CT.ED';
 						});
-						masked_line = replace(masked_line, /([a-fA-F0-9]{2,}:){1,7}[a-fA-F0-9]{2,}/g, '***');
 					}
 					printf('%s\n', masked_line);
 				}
@@ -2240,7 +2672,6 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		result[name] = {
 			enabled: !!cfg.enabled,
 			running: platform.is_running_nft_file(),
-			running_iptables: false,
 			running_nft: nft.is_service_running_nft(),
 			running_nft_file: platform.is_running_nft_file(),
 			version: pkg.version,
@@ -2296,6 +2727,7 @@ function create_pbr(fs_mod, uci_mod, ubus_mod) {
 		load_platform,
 		load_network,
 		start_service,
+		should_skip_reload,
 		stop_service,
 		status_service,
 		netifd:                   netifd_handler,
