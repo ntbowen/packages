@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=pipewire
-PKG_VERSION:=1.6.9
+PKG_VERSION:=1.6.12
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.bz2
 PKG_SOURCE_URL:=https://gitlab.freedesktop.org/pipewire/$(PKG_NAME)/-/archive/$(PKG_VERSION)
-PKG_HASH:=0cde58c124825bad462b32ab79f9aa286ee7b113cc73a5cda923a4365e752657
+PKG_HASH:=73dd5d5c7e67993d33de0930df5189bd5cb8883d8e3c81ab7866b1370f029eb3
 
 PKG_MAINTAINER:=Mirko Vogt <mirko-openwrt@nanl.de>
 # libpipewire also contains LGPL-2.1-or-later code (from PulseAudio, BlueZ and

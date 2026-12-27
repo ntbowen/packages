@@ -5,12 +5,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=3proxy
-PKG_VERSION:=1.0.6
+PKG_VERSION:=1.1.0-pre3
 PKG_RELEASE:=4
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/3proxy/3proxy/tar.gz/$(PKG_VERSION)?
-PKG_HASH:=b2892962eefa35d5496f4a5d14602281b073cab42e821442a37f8a7de98c5edc
+PKG_HASH:=37aee433971aab3a7eae5f8c6950e103b1c88c268b0fcd78d94965bc179ddd57
 
 PKG_CPE_ID:=cpe:/a:3proxy:3proxy
 PKG_LICENSE:=3proxy Apache-2.0 GPL-2.0-or-later LGPL-2.1-or-later

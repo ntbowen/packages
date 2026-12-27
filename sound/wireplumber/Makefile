@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wireplumber
-PKG_VERSION:=0.5.18
+PKG_VERSION:=0.5.21
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.bz2
 PKG_SOURCE_URL:=https://gitlab.freedesktop.org/pipewire/$(PKG_NAME)/-/archive/$(PKG_VERSION)
-PKG_HASH:=0c2ea30a7b3bb4ecad456bb27e2c283defda59bb53d97df6917a495f12887e33
+PKG_HASH:=b5da3bbcd2c4f5cbb2527533718403b4414fd4c3e7a334cc2e4f5f5da3ee97aa
 
 PKG_LICENSE:=MIT
 PKG_LICENSE_FILES:=LICENSE

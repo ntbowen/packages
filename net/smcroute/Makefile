@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=smcroute
-PKG_VERSION:=2.6.0
+PKG_VERSION:=3.0.0-rc2
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_LICENSE_FILES:=COPYING
@@ -16,7 +16,7 @@ PKG_CPE_ID:=cpe:/a:troglobit:smcroute
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/troglobit/smcroute/releases/download/$(PKG_VERSION)
-PKG_HASH:=11c15f8fce63f3251e1de40a488c6857cdd549c5f2835177a972d7c92f14eb47
+PKG_HASH:=d2c06ec4809c2d79257b14d4c3cc0a43c23cfc90049e2cbf48b88a7e9890c02f
 
 include $(INCLUDE_DIR)/package.mk
 

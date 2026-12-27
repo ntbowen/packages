@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=syncthing
-PKG_VERSION:=2.2.0
+PKG_VERSION:=2.2.1-rc.2
 PKG_RELEASE:=1
 
 PKG_SOURCE:=syncthing-source-v$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/syncthing/syncthing/releases/download/v$(PKG_VERSION)
-PKG_HASH:=4361dd9e6fbc5e1f252c7b04b74eefef2572dd5ce2589421c78605e9f20ab5c5
+PKG_HASH:=fbbc8ce1726c656282fd9a6de0d6b3e5e58aaa04a778005106ff758bfadaa433
 
 PKG_BUILD_DIR=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)/$(PKG_NAME)
 

@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=protobuf
-PKG_VERSION:=37.1
+PKG_VERSION:=38.0-rc1
 PKG_RELEASE:=3
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/protocolbuffers/protobuf/releases/download/v$(PKG_VERSION)
-PKG_HASH:=8925a1372fbf57fdacf5968eb957f8f0812b25bbe4a683021cee06ce1073fad7
+PKG_HASH:=fdd3cf66ac868b82c354c3390653b55b07a220fdf8d4cbde0f902b25a94e7616
 
 PKG_MAINTAINER:=
 PKG_LICENSE:=BSD-3-Clause

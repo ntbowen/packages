@@ -6,12 +6,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=semodule-utils
-PKG_VERSION:=3.11
+PKG_VERSION:=3.12-rc3
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/SELinuxProject/selinux/releases/download/$(PKG_VERSION)
-PKG_HASH:=6ac2a91c05243895e69d5ecd182b78e3f90f09f0fed33933f0e026f4ed44cde6
+PKG_HASH:=ff805213c26e856fe0c9bb3d18e0dd6011aabb12ea59f1292d99ecc8297b0aeb
 
 PKG_MAINTAINER:=W. Michael Petullo <mike@flyn.org>
 PKG_LICENSE:=GPL-2.0-only

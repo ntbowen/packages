@@ -6,12 +6,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=gst1-rtsp-server
-PKG_VERSION:=1.28.10
+PKG_VERSION:=1.29.2
 PKG_RELEASE:=1
 
 PKG_SOURCE:=gst-rtsp-server-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://gstreamer.freedesktop.org/src/gst-rtsp-server
-PKG_HASH:=ca9704ab8a7806e30bb1d090855958f14a812e4f40af38327e7562940d9d0105
+PKG_HASH:=daa2cb92a2568741c484d6e9eb92a2b3b3fec507674940b1a54e730b597431a7
 PKG_BUILD_DIR:=$(BUILD_DIR)/gst-rtsp-server-$(PKG_VERSION)
 
 PKG_MAINTAINER:=Daniel Golle <daniel@makrotopia.org>

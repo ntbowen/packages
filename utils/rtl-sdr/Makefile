@@ -11,9 +11,9 @@ PKG_VERSION:=2.0.3
 PKG_RELEASE:=1
 
 PKG_SOURCE_PROTO:=git
-PKG_SOURCE_VERSION:=v2.0.2
+PKG_SOURCE_VERSION:=v2.0.3
 PKG_SOURCE_URL:=https://gitea.osmocom.org/sdr/rtl-sdr
-PKG_MIRROR_HASH:=c2840c219340addad7021a388050e264c8b8a1ee4315a2ff4dfee55db3fa42ac
+PKG_MIRROR_HASH:=6648070de18a1c8e642ab2b7b9f0118fb7bd6dd637c81983fd0344b6bea3c325
 
 PKG_MAINTAINER:=Vasilis Tsiligiannis <b_tsiligiannis@silverton.gr>
 PKG_LICENSE:=GPL-2.0-or-later

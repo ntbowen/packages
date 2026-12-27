@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=utf8proc
-PKG_VERSION:=2.11.3
+PKG_VERSION:=2.12.0
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/JuliaStrings/utf8proc/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=abfed50b6d4da51345713661370290f4f4747263ee73dc90356299dfc7990c78
+PKG_HASH:=46842d8209217a87ddd543700a10eb81b3b7cd04640857f7eda8ad185dc8b6c7
 
 PKG_MAINTAINER:=Valeriy Kosikhin <vkosikhin@gmail.com>
 PKG_LICENSE:=MIT

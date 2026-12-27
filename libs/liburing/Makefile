@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=liburing
-PKG_VERSION:=2.15
+PKG_VERSION:=2.16.rc1
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/axboe/$(PKG_NAME)/tar.gz/$(PKG_NAME)-$(PKG_VERSION)?
-PKG_HASH:=8d052f2622dcb3678cbaee5ff582a87572672a6c0a56533cdda5b65cb636120a
+PKG_HASH:=db75776c9547b4965e59c4a3ed55565a94be3a9d88bd9c16baa1e726508c1853
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_NAME)-$(PKG_VERSION)
 
 PKG_MAINTAINER:=Christian Lachner <gladiac@gmail.com>
