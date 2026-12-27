@@ -23,7 +23,7 @@ PKG_CONFIG_DEPENDS:=CONFIG_NASM
 DAV1D_ABI_VERSION:=7.0.0
 
 include $(INCLUDE_DIR)/package.mk
-include $(INCLUDE_DIR)/rust-package.mk
+include ../../lang/rust/rust-package.mk
 
 ifndef CONFIG_DEBUG
 CARGO_PKG_VARS += \
