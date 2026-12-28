@@ -129,7 +129,7 @@ $(call Package/sane-backends/Default)
   CATEGORY:=Utilities
   DEPENDS:=+libsane
   TITLE+= (network daemon)
-  USERID:=saned:scanner
+  USERID:=saned:scanner=47
 endef
 
 define Package/sane-daemon/description
