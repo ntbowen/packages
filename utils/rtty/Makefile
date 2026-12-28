@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rtty
-PKG_VERSION:=9.2.1
+PKG_VERSION:=9.3.0
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL=https://github.com/zhaojh329/rtty/releases/download/v$(PKG_VERSION)
-PKG_HASH:=cfaa65eafb7cdb69ea5ad6faa700b0e1839b6c24e543797bb24295b8d816211c
+PKG_HASH:=5c8353a9da53cfea86eebf88542ded6de97a42ca741dcf86aa2529b7f3475fc2
 
 PKG_MAINTAINER:=Jianhui Zhao <zhaojh329@gmail.com>
 PKG_LICENSE:=MIT

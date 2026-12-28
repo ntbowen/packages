@@ -1,13 +1,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=stlink
-PKG_VERSION:=1.9.0
+PKG_VERSION:=1.9.1-rc1
 PKG_RELEASE:=2
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_VERSION:=v$(PKG_VERSION)
 PKG_SOURCE_URL:=https://github.com/stlink-org/stlink
-PKG_MIRROR_HASH:=6211ce88fe699d5e810f6bb1dc7baaa7c66e8e0dcbd773f03f2d4524f1961512
+PKG_MIRROR_HASH:=32cefc7cb473febbee9702b15e64f16f53f1c3b2f1891c4eeb7b57e92dde6e24
 
 PKG_MAINTAINER:=Daniel Golle <daniel@makrotopia.org>
 PKG_LICENSE:=BSD-3-Clause

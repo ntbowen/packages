@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=spoofer
 PKG_VERSION:=1.5.1
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://www.caida.org/projects/spoofer/downloads
@@ -19,7 +19,7 @@ PKG_LICENSE_FILES:=LICENSE
 
 PKG_INSTALL:=1
 PKG_BUILD_PARALLEL:=1
-PKG_BUILD_DEPENDS:=protobuf-compat/host
+PKG_BUILD_DEPENDS:=protobuf/host
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -28,7 +28,7 @@ define Package/spoofer
   CATEGORY:=Network
   TITLE:=Measure your ISP's resistance to spoofed IP packets
   URL:=https://spoofer.caida.org/
-  DEPENDS:=+protobuf-compat-lite +libpcap +libpthread +libopenssl
+  DEPENDS:=+protobuf-lite +libpcap +libpthread +libopenssl
 endef
 
 define Package/spoofer/description
@@ -47,11 +47,13 @@ endef
 CONFIGURE_ARGS += \
 	--disable-manager
 
+TARGET_CXXFLAGS += -std=gnu++20
+
 CONFIGURE_VARS += \
-	PKG_CONFIG_PATH="$(STAGING_DIR)/usr/protobuf-compat/lib/pkgconfig:$(PKG_CONFIG_PATH)" \
-	PROTOBUFCPPFLAGS="-I$(STAGING_DIR)/usr/protobuf-compat/include" \
-	PROTOBUFLDFLAGS="-L$(STAGING_DIR)/usr/protobuf-compat/lib" \
-	PROTOC="$(STAGING_DIR_HOSTPKG)/bin/protoc-compat"
+	PROTOBUFCPPFLAGS="-I$(STAGING_DIR)/usr/include" \
+	PROTOBUFLDFLAGS="-L$(STAGING_DIR)/usr/lib" \
+	PROTOC="$(STAGING_DIR_HOSTPKG)/bin/protoc" \
+	LIBS="`$(PKG_CONFIG) --libs --static protobuf-lite`"
 
 define Package/spoofer/install
 	$(INSTALL_DIR) $(1)/usr/bin

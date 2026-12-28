@@ -6,7 +6,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=avahi
-PKG_VERSION:=0.9_rc4
+PKG_VERSION:=0.9-rc5
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-0.9-rc4.tar.gz

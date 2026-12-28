@@ -7,12 +7,12 @@
 
 include $(TOPDIR)/rules.mk
 PKG_NAME:=frr
-PKG_VERSION:=10.7.1
+PKG_VERSION:=10.9.0.dev
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/FRRouting/frr/tar.gz/$(PKG_NAME)-$(PKG_VERSION)?
-PKG_HASH:=6aaf9d89deb94eeda6acceaa6fe48d8cd365d0908231e58f628538ff49696fc4
+PKG_HASH:=c76e24acdbfa9b8cd233a41cd3b7c4e08524456fb0dc148f010d867f1afcfd2a
 
 
 PKG_MAINTAINER:=Lucian Cristian <lucian.cristian@gmail.com>

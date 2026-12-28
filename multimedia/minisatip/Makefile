@@ -6,12 +6,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=minisatip
-PKG_VERSION:=2.0.243
+PKG_VERSION:=2.0.244
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/catalinii/minisatip/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=79c19854687c2ef4efaa4bfdc38c5b30c0981154b3398d99c3b5e7f513faa487
+PKG_HASH:=78d3313a823150a6adbfa67e7b41fe7339240d3bbbc9b8ba3218923a3a7a5022
 
 PKG_MAINTAINER:=Daniel Kucera <github@danman.eu>
 PKG_LICENSE:=GPL-2.0-or-later

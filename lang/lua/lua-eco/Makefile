@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=lua-eco
-PKG_VERSION:=4.2.0
+PKG_VERSION:=4.2.1
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL=https://codeload.github.com/zhaojh329/lua-eco/tar.gz/v$(PKG_VERSION)?
-PKG_HASH:=6bcce9d9495303d58332f839546ee16eee48e07be76f5bd50385da1b89f1fb0e
+PKG_HASH:=b90a6261c32100138a8eb8f4b3830acb4f7c28caf3fe1644b64a40e0cabf9b8e
 
 PKG_MAINTAINER:=Jianhui Zhao <zhaojh329@gmail.com>
 PKG_LICENSE:=MIT
