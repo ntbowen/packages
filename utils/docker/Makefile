@@ -11,7 +11,7 @@ PKG_GIT_URL:=github.com/docker/cli
 PKG_GIT_REF:=v$(PKG_VERSION)
 PKG_SOURCE_URL:=https://codeload.$(PKG_GIT_URL)/tar.gz/$(PKG_GIT_REF)?
 PKG_HASH:=484b866122bdd9a6487cba611b1dc8cd0fa1f5103555ea6fcfd313f3350b486b
-PKG_GIT_SHORT_COMMIT:=42ad5c9 # SHA1 used within the docker executables
+PKG_GIT_SHORT_COMMIT:=57d3ebd # SHA1 used within the docker executables
 
 PKG_MAINTAINER:=Gerard Ryan <G.M0N3Y.2503@gmail.com>
 
