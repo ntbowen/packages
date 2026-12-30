@@ -5,11 +5,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=3proxy
-PKG_VERSION:=1.1.0-pre3
+PKG_REAL_VERSION:=1.1.0-pre3
+PKG_VERSION:=$(subst -pre,_pre,$(PKG_REAL_VERSION))
 PKG_RELEASE:=4
 
-PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://codeload.github.com/3proxy/3proxy/tar.gz/$(PKG_VERSION)?
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_REAL_VERSION).tar.gz
+PKG_SOURCE_URL:=https://codeload.github.com/3proxy/3proxy/tar.gz/$(PKG_REAL_VERSION)?
+PKG_BUILD_DIR:=$(BUILD_DIR)/$(if $(BUILD_VARIANT),$(PKG_NAME)-$(BUILD_VARIANT)/)$(PKG_NAME)-$(PKG_REAL_VERSION)
 PKG_HASH:=37aee433971aab3a7eae5f8c6950e103b1c88c268b0fcd78d94965bc179ddd57
 
 PKG_CPE_ID:=cpe:/a:3proxy:3proxy
