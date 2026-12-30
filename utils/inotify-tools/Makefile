@@ -12,24 +12,37 @@ PKG_MAINTAINER:=Daniel Golle <daniel@makrotopia.org>
 PKG_LICENSE:=GPLv2
 PKG_LICENSE_FILES:=COPYING
 
-PKG_INSTALL:=1
-PKG_FIXUP:=autoreconf
+PKG_BUILD_DEPENDS:=rust/host
+PKG_BUILD_PARALLEL:=1
 
 include $(INCLUDE_DIR)/package.mk
+include ../../lang/rust/rust-package.mk
 
-CONFIGURE_ARGS+= --disable-doxygen
-
-ifneq ($(CONFIG_USE_MUSL),)
-  TARGET_CFLAGS += -D_LARGEFILE64_SOURCE
-endif
-
-## Avoid linking with libstdcpp
-TARGET_CXXFLAGS+= -nodefaultlibs -lc -fno-exceptions
-TARGET_LDFLAGS+= $(if $(CONFIG_USE_MUSL),-lssp_nonshared)
-
-define Build/Prepare
-	$(call Build/Prepare/Default)
-	$(CP) $(PKG_BUILD_DIR)/README.md $(PKG_BUILD_DIR)/README
+# inotify-tools 4.26+ is a Rust workspace (the C library is a cdylib/staticlib
+# reimplementation, the tools are rust bins). The upstream hybrid Makefile
+# drives cargo, generates the syscall headers with the cross compiler and
+# installs with the historical autotools layout, so build through it with
+# the OpenWrt rust cross environment instead of cargo-installing a bin crate.
+define Build/Compile
+	+$(CARGO_PKG_VARS) \
+		$(MAKE) $(PKG_JOBS) -C $(PKG_BUILD_DIR) \
+		TARGET=$(RUSTC_TARGET_ARCH) \
+		VERSION=$(PKG_VERSION) \
+		CC="$(TARGET_CC_NOCACHE)" \
+		CFLAGS="$(TARGET_CFLAGS)" \
+		CARGOFLAGS="--locked" \
+		ENABLE_STATIC=0 \
+		all
+	+$(CARGO_PKG_VARS) \
+		$(MAKE) -C $(PKG_BUILD_DIR) \
+		TARGET=$(RUSTC_TARGET_ARCH) \
+		VERSION=$(PKG_VERSION) \
+		CC="$(TARGET_CC_NOCACHE)" \
+		ENABLE_STATIC=0 \
+		DESTDIR=$(PKG_INSTALL_DIR) \
+		prefix=/usr \
+		libdir=/usr/lib \
+		install
 endef
 
 define Package/inotify-tools/Default
@@ -105,7 +118,7 @@ define Build/InstallDev
 	$(INSTALL_DIR) $(1)/usr/include/inotifytools
 	$(INSTALL_DATA) $(PKG_INSTALL_DIR)/usr/include/inotifytools/* $(1)/usr/include/inotifytools/
 	$(INSTALL_DIR) $(1)/usr/lib/
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/*.{so*,a,la} $(1)/usr/lib/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/*.so* $(1)/usr/lib/
 endef
 
 $(eval $(call BuildPackage,libinotifytools))
