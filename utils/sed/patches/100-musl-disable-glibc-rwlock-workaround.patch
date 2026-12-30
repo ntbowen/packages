@@ -1,0 +1,20 @@
+--- a/gnulib-tests/pthread-rwlock.c
++++ b/gnulib-tests/pthread-rwlock.c
+@@ -48,7 +48,7 @@ pthread_rwlockattr_destroy (_GL_UNUSED
+   return 0;
+ }
+ 
+-#elif PTHREAD_RWLOCK_BAD_WAITQUEUE
++#elif PTHREAD_RWLOCK_BAD_WAITQUEUE && defined __GLIBC__
+ 
+ /* Override pthread_rwlockattr_init, to use the kind PREFER_WRITER_NONRECURSIVE
+    (or possibly PREFER_WRITER) instead of the kind DEFAULT.  */
+@@ -399,7 +399,7 @@ pthread_rwlock_init (pthread_rwlock_t *
+ 
+ # else
+ 
+-#  if PTHREAD_RWLOCK_BAD_WAITQUEUE
++#  if PTHREAD_RWLOCK_BAD_WAITQUEUE && defined __GLIBC__
+ 
+ /* Override pthread_rwlock_init, to use the kind PREFER_WRITER_NONRECURSIVE
+    (or possibly PREFER_WRITER) instead of the default, when no
