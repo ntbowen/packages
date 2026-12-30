@@ -11,10 +11,10 @@ PKG_NAME:=libcap-ng
 PKG_VERSION:=1.0
 PKG_RELEASE:=2
 
-PKG_SOURCE:=v$(PKG_VERSION).tar.gz
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/stevegrubb/libcap-ng/tar.gz/refs/tags/v$(PKG_VERSION)?
 
-PKG_HASH:=a2b4211f59b231d607c61ea2a13e9ecb38f446fe769b44e12da939d5af6d978a
+PKG_HASH:=c6d1d1bff16023846300bf73b6b06339a1c0753a9c0557500bc3d71e7764f865
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
 PKG_MAINTAINER:=Lucian CRISTIAN <lucian.cristian@gmail.com>
