@@ -98,7 +98,7 @@ endef
 define Package/libgnutls
 $(call Package/gnutls/Default)
   TITLE+= (library)
-  DEPENDS+= +libnettle +!LIBNETTLE_MINI:libgmp +GNUTLS_EXT_LIBTASN1:libtasn1 +GNUTLS_PKCS11:p11-kit +GNUTLS_CRYPTODEV:kmod-cryptodev +libatomic
+  DEPENDS+= +libnettle +!LIBNETTLE_MINI:libgmp +libtasn1 +GNUTLS_PKCS11:p11-kit +GNUTLS_CRYPTODEV:kmod-cryptodev +libatomic
 endef
 
 define Package/libgnutls-dane
@@ -145,10 +145,6 @@ CONFIGURE_ARGS+= \
 	--without-brotli \
 	--without-zlib \
 	--without-zstd
-
-ifneq ($(CONFIG_GNUTLS_EXT_LIBTASN1),y)
-CONFIGURE_ARGS += --with-included-libtasn1
-endif
 
 ifneq ($(CONFIG_GNUTLS_PKCS11),y)
 CONFIGURE_ARGS += --without-p11-kit
