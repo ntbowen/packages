@@ -13,7 +13,7 @@ PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://github.com/shadow-maint/shadow/releases/download/$(PKG_VERSION)
-PKG_HASH:=d3ba5551669c22efd9e018ef34fa495213f79a71fb9df0437ab903039187ee35
+PKG_HASH:=152995040083fff50aab77be76e674efe1dab32958e03deb37f8cbd06efb0e5a
 
 PKG_MAINTAINER:=Alexandru Ardelean <ardeleanalex@gmail.com>
 PKG_LICENSE:=BSD-3-Clause
