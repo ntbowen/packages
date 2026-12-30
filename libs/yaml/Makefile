@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=yaml
-PKG_VERSION:=1.1.2
-PKG_RELEASE:=2
+PKG_VERSION:=0.2.7
+PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://pyyaml.org/download/libyaml/
-PKG_HASH:=c642ae9b75fee120b2d96c712538bd2cf283228d2337df2cf2988e3c02678ef4
+PKG_SOURCE_URL:=https://github.com/yaml/libyaml/releases/download/$(PKG_VERSION)
+PKG_HASH:=0c39256b8be0fc689f5c7bfdea1bc9f3fb1fd648468fd3cc6fd375e09ffb6f13
 
 PKG_MAINTAINER:=
 PKG_LICENSE:=MIT
