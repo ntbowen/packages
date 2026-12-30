@@ -91,7 +91,7 @@ prepare_auth_server_settings() {
 }
 
 prepare_external_interface() {
-	[ -z "$external_interface" ] && echo "No ExternalInterface " >&2 && return
+	[ -z "$external_interface" ] && return
 	local external_interface_name
 	external_interface_name=$(uci get network."$external_interface".device)
 	[ -z "$external_interface_name" ] && echo "Failed to get device name for $external_interface" >&2 && return
@@ -152,7 +152,7 @@ start_service() {
 	prepare_wifidog_conf
 
 	if [ "$enabled" -eq 0 ]; then
-		echo "wifidogx is disabled, exit..." >&2
+		:
 		return
 	fi
 
