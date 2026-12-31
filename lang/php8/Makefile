@@ -168,7 +168,6 @@ CONFIGURE_ARGS+= \
 	--enable-fpm \
 	--enable-shared \
 	--disable-static \
-	--with-pic \
 	--disable-rpath \
 	--disable-debug \
 	--disable-phpdbg \
