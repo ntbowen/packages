@@ -32,13 +32,13 @@ define Package/crun/description
   A fast and low-memory footprint OCI Container Runtime fully written in C.
 endef
 
-LIBOCISPEC_COMMIT:=8034d0ecd27f646ba3ffae5ff24db234ce062825
+LIBOCISPEC_COMMIT:=2bc7dbb12353ee7b052e47b35c70d5049ee6e60c
 
 define Download/libocispec
   PROTO:=git
   URL:=https://github.com/containers/libocispec.git
   SOURCE_VERSION:=$(LIBOCISPEC_COMMIT)
-  MIRROR_HASH:=ac132910952d2d5c6bf3c8b891cced10d1c6113d50c78779a6b8d21851dc908a
+  MIRROR_HASH:=94f827cc4305eb45684c82315c8972e90850e4ea550b068702cc69881754aac7
   FILE:=libocispec-$(LIBOCISPEC_COMMIT).tar.xz
   SUBDIR:=libocispec
 endef
