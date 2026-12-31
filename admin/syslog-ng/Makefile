@@ -11,7 +11,7 @@ PKG_CPE_ID:=cpe:/a:oneidentity:syslog-ng
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://github.com/syslog-ng/syslog-ng/releases/download/$(PKG_NAME)-$(PKG_VERSION)/
-PKG_HASH:=1c74b4293ab958a30b5dd078d79377a30c396b7c2fa414857c6e5cd3c1e2a0a5
+PKG_HASH:=aba5e2d59185974c6fcfa3ea0b9841d51e11d5ed5563809aa2049cb3993db13b
 
 PKG_BUILD_PARALLEL:=1
 PKG_INSTALL:=1
