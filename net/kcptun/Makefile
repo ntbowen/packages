@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=kcptun
-PKG_VERSION:=20261127
+PKG_VERSION:=20270101
 PKG_RELEASE:=1
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://codeload.github.com/xtaci/kcptun/tar.gz/v${PKG_VERSION}?
-PKG_HASH:=09054b52d5799a8e47edb36f2db335d929d5bbb63a26f7ba2fe03c64ec39d550
+PKG_SOURCE_URL:=https://codeload.github.com/tobycroft/kcptun/tar.gz/v${PKG_VERSION}?
+PKG_HASH:=d8863f99d4c60a65187f4dd8cb68af11f77819ccff75e4a8055d59961b5761c2
 
 PKG_MAINTAINER:=Dengfeng Liu <liudf0716@gmail.com>, Chao Liu <expiron18@gmail.com>
 PKG_LICENSE:=MIT
@@ -16,7 +16,7 @@ PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_FLAGS:=no-mips16
 
-GO_PKG:=github.com/xtaci/kcptun
+GO_PKG:=github.com/tobycroft/kcptun
 
 GO_PKG_LDFLAGS_X:=main.VERSION=$(PKG_VERSION)
 
@@ -28,7 +28,7 @@ define Package/kcptun-config
   CATEGORY:=Network
   SUBMENU:=Web Servers/Proxies
   TITLE:=Kcptun Config Scripts
-  URL:=https://github.com/xtaci/kcptun
+  URL:=https://github.com/tobycroft/kcptun
   DEPENDS:=$(GO_ARCH_DEPENDS)
 endef
 
@@ -49,7 +49,7 @@ define Package/kcptun/Default
     CATEGORY:=Network
     SUBMENU:=Web Servers/Proxies
     TITLE:=KCP-based Secure Tunnel $(1)
-    URL:=https://github.com/xtaci/kcptun
+    URL:=https://github.com/tobycroft/kcptun
     DEPENDS:=+kcptun-config
   endef
 
