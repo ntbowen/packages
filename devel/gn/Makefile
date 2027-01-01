@@ -9,9 +9,9 @@ PKG_RELEASE:=1
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://gn.googlesource.com/gn.git
-PKG_SOURCE_DATE:=2026-01-14
-PKG_SOURCE_VERSION:=103f8b437f5e791e0aef9d5c372521a5d675fabb
-PKG_MIRROR_HASH:=e6d7fe0f41fbb64f3a5d96d32fdffcc4ad965e7de5ff29aa1439f8a279f167e0
+PKG_SOURCE_DATE:=2026-08-31
+PKG_SOURCE_VERSION:=150a9d6ba0aa7f407aa4feeabc5f03ce9aa7e04b
+PKG_MIRROR_HASH:=779aad96166eaec556d47da95dda9ca699b4fdbe1312a4c06f2bf7870c4fef2f
 
 PKG_LICENSE:=BSD 3-Clause
 PKG_LICENSE_FILES:=LICENSE
@@ -43,7 +43,7 @@ define Host/Configure
 endef
 
 define Host/Compile
-	+$(NINJA) -C $(HOST_BUILD_DIR)/out
+	+$(NINJA) -C $(HOST_BUILD_DIR)/out gn
 endef
 
 define Host/Install
