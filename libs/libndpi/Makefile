@@ -8,13 +8,14 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libndpi
-PKG_VERSION:=6.1-qubitowl
+PKG_REAL_VERSION:=6.1-qubitowl
+PKG_VERSION:=$(subst -,.,$(PKG_REAL_VERSION))
 PKG_RELEASE:=2
 
-PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://codeload.github.com/ntop/nDPI/tar.gz/$(PKG_VERSION)?
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_REAL_VERSION).tar.gz
+PKG_SOURCE_URL:=https://codeload.github.com/ntop/nDPI/tar.gz/$(PKG_REAL_VERSION)?
 PKG_HASH:=b2d56b585d5f0196c104ed566e41945b19e9f968842e698daf6b462179b6c962
-PKG_BUILD_DIR:=$(BUILD_DIR)/nDPI-$(PKG_VERSION)
+PKG_BUILD_DIR:=$(BUILD_DIR)/nDPI-$(PKG_REAL_VERSION)
 
 PKG_MAINTAINER:=Banglang Huang <banglang.huang@foxmail.com>, Toni Uhlig <matzeton@googlemail.com>
 PKG_LICENSE:=LGPL-3.0-or-later
