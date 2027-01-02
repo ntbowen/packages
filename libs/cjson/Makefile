@@ -41,6 +41,9 @@ define Build/InstallDev
 	$(INSTALL_DIR) $(1)/usr/lib/pkgconfig
 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/pkgconfig/libcjson.pc $(1)/usr/lib/pkgconfig
 	$(SED) 's,/usr,$(STAGING_DIR)/usr,g' $(1)/usr/lib/pkgconfig/libcjson.pc
+	$(INSTALL_DIR) $(1)/usr/lib/cmake/cJSON
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/cmake/cJSON/*.cmake $(1)/usr/lib/cmake/cJSON/
+	$(SED) 's,/usr,$(STAGING_DIR)/usr,g' $(1)/usr/lib/cmake/cJSON/*.cmake
 endef
 
 define Package/cJSON/install
