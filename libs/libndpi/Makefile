@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libndpi
 PKG_REAL_VERSION:=6.1-qubitowl
-PKG_VERSION:=$(subst -,.,$(PKG_REAL_VERSION))
+PKG_VERSION:=$(firstword $(subst -, ,$(PKG_REAL_VERSION)))
 PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_REAL_VERSION).tar.gz
